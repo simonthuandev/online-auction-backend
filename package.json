@@ -33,6 +33,7 @@
     "db:seed": "node scripts/platform/seed.mjs",
     "platform:check": "node scripts/platform/smoke.mjs --health",
     "platform:smoke": "node scripts/platform/smoke.mjs",
+    "platform:e2e": "node scripts/platform/e2e.mjs",
     "rmq:inspect": "node scripts/platform/rmq-admin.mjs inspect",
     "rmq:replay": "node scripts/platform/rmq-admin.mjs replay",
     "build:all": "node scripts/platform/check.mjs build",

@@ -69,7 +69,10 @@ export function gateway(mode = 'docker', settings = process.env) {
       'security/cors': {
         allow_origins: (
           settings.CORS_ORIGINS || 'http://localhost:3000,http://localhost:5173'
-        ).split(','),
+        )
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean),
         allow_methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         allow_headers: [
           'Authorization',
