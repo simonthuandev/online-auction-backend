@@ -94,9 +94,10 @@ describe('CodService', () => {
         ).rejects.toBeInstanceOf(ConflictException);
     });
 
-    it('throws ConflictException (409) and marks attempt EXPIRED when attempt is expired', async () => {
+    it('throws ConflictException (409) and commits EXPIRED update when attempt is expired', async () => {
         const expiredDate = new Date(Date.now() - 1000); // Đã hết hạn 1s trước
         let executedSql = '';
+        let txCommitted = false;
 
         mockDb.transaction = vi.fn(async (cb: any) => {
             const mockTx = {
@@ -112,19 +113,23 @@ describe('CodService', () => {
                             providerReference: providerRef,
                             status: 'PENDING',
                             expiresAt: expiredDate,
+                            dbNow: new Date(),
                         },
                     ]),
                 execute: vi.fn().mockImplementation(async (sql) => {
                     executedSql = sql;
                 }),
             };
-            return cb(mockTx);
+            const txRes = await cb(mockTx);
+            txCommitted = true;
+            return txRes;
         });
 
         await expect(
             service.confirmCodPayment(paymentId, mockAdmin),
         ).rejects.toBeInstanceOf(ConflictException);
 
+        expect(txCommitted).toBe(true);
         expect(executedSql).toContain('UPDATE "PaymentAttempt" SET status = \'EXPIRED\'');
     });
 

@@ -137,34 +137,37 @@ export class UsersService {
       throw new BadRequestException('Invalid role specified');
     }
 
-    const targetUser = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-    });
-
-    if (!targetUser) {
-      throw new NotFoundException('User not found');
-    }
-
-    // Admin cannot demote their own role
-    if (adminId === targetUserId && newRole !== 'ADMIN') {
-      throw new ConflictException('Admin cannot demote own role');
-    }
-
-    // Cannot demote the last remaining admin in the system
-    if (targetUser.role === 'ADMIN' && newRole !== 'ADMIN') {
-      const adminCount = await this.prisma.user.count({
-        where: { role: 'ADMIN' },
+    return this.prisma.$transaction(async (tx) => {
+      const targetUser = await tx.user.findUnique({
+        where: { id: targetUserId },
       });
-      if (adminCount <= 1) {
-        throw new ConflictException('Cannot demote the last remaining admin');
+
+      if (!targetUser) {
+        throw new NotFoundException('User not found');
       }
-    }
 
-    const updated = await this.prisma.user.update({
-      where: { id: targetUserId },
-      data: { role: newRole },
+      // Admin cannot demote their own role
+      if (adminId === targetUserId && newRole !== 'ADMIN') {
+        throw new ConflictException('Admin cannot demote own role');
+      }
+
+      // Cannot demote the last remaining admin in the system
+      if (targetUser.role === 'ADMIN' && newRole !== 'ADMIN') {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN'::"UserRole" FOR UPDATE`;
+        const adminCount = await tx.user.count({
+          where: { role: 'ADMIN' },
+        });
+        if (adminCount <= 1) {
+          throw new ConflictException('Cannot demote the last remaining admin');
+        }
+      }
+
+      const updated = await tx.user.update({
+        where: { id: targetUserId },
+        data: { role: newRole },
+      });
+
+      return mapToProfile(updated);
     });
-
-    return mapToProfile(updated);
   }
 }

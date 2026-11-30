@@ -50,7 +50,7 @@ describe('OrderQueryService', () => {
                 where: {
                     OR: [{ buyerId }, { sellerId: buyerId }],
                 },
-                orderBy: { createdAt: 'desc' },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
                 skip: 0,
                 take: 10,
             });

@@ -20,6 +20,8 @@ describe('UsersService (Unit Tests)', () => {
       create: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
     };
+    $transaction: ReturnType<typeof vi.fn>;
+    $queryRaw: ReturnType<typeof vi.fn>;
   };
 
   const sampleDbUser = {
@@ -52,6 +54,8 @@ describe('UsersService (Unit Tests)', () => {
         create: vi.fn(),
         count: vi.fn(),
       },
+      $transaction: vi.fn((fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma)),
+      $queryRaw: vi.fn().mockResolvedValue([]),
     };
     service = new UsersService(mockPrisma as unknown as PrismaService);
   });
@@ -329,6 +333,8 @@ describe('UsersService (Unit Tests)', () => {
         ),
       ).rejects.toThrow(ConflictException);
 
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
       expect(mockPrisma.user.count).toHaveBeenCalledWith({
         where: { role: 'ADMIN' },
       });

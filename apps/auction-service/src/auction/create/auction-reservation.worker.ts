@@ -17,6 +17,7 @@ export interface InitializingAuctionRecord {
   productId: string;
   sellerId: string;
   createdAt: Date | string;
+  dbNow?: Date | string;
 }
 
 @Injectable()
@@ -59,7 +60,7 @@ export class AuctionReservationWorker implements OnModuleInit, OnModuleDestroy {
     this.isProcessing = true;
     try {
       const rows = await this.db.query<InitializingAuctionRecord>(
-        `SELECT id, "productId", "sellerId", "createdAt"
+        `SELECT id, "productId", "sellerId", "createdAt", timezone('UTC', now()) AS "dbNow"
          FROM "Auction"
          WHERE status = 'INITIALIZING'
          ORDER BY "createdAt" ASC
@@ -77,7 +78,7 @@ export class AuctionReservationWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   async processAuction(auction: InitializingAuctionRecord): Promise<void> {
-    const now = Date.now();
+    const now = auction.dbNow ? new Date(auction.dbNow).getTime() : Date.now();
     const createdTime = new Date(auction.createdAt).getTime();
     const isTimeout = now - createdTime > 10 * 60 * 1000;
 

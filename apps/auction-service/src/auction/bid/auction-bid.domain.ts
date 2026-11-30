@@ -18,6 +18,15 @@ export interface BidValidationInput {
   amount: string | bigint;
 }
 
+function toWholeBigInt(val: string | bigint): bigint {
+  if (typeof val === 'bigint') return val;
+  const match = /^\s*(-?\d+)(?:\.0+)?\s*$/.exec(val);
+  if (!match) {
+    throw new BadRequestException(`Invalid monetary integer value: ${val}`);
+  }
+  return BigInt(match[1]);
+}
+
 /**
  * Pure domain function to enforce all business bidding rules (Decision #4):
  * 1. Only when ACTIVE
@@ -57,10 +66,10 @@ export function validateBidRules(input: BidValidationInput): void {
   }
 
   // 5 & 6. Amount validation
-  const amountBig = BigInt(input.amount);
-  const startingBig = BigInt(input.startingPrice);
-  const currentBig = BigInt(input.currentPrice);
-  const incrementBig = BigInt(input.bidIncrement);
+  const amountBig = toWholeBigInt(input.amount);
+  const startingBig = toWholeBigInt(input.startingPrice);
+  const currentBig = toWholeBigInt(input.currentPrice);
+  const incrementBig = toWholeBigInt(input.bidIncrement);
 
   if (!input.leadingBidderId || input.leadingBidderId.trim() === '') {
     // First bid rule: amount >= startingPrice

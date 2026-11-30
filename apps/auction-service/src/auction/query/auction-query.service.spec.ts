@@ -111,6 +111,11 @@ describe('AuctionQueryService (Unit Tests)', () => {
       expect(formatDecimal(150000)).toBe('150000');
       expect(formatDecimal('200000')).toBe('200000');
       expect(formatDecimal('200000.00')).toBe('200000');
+      expect(formatDecimal('9999999999999999.00')).toBe('9999999999999999');
+      expect(formatDecimal('9999999999999999')).toBe('9999999999999999');
+      expect(formatDecimal(new Prisma.Decimal('9999999999999999.00'))).toBe(
+        '9999999999999999',
+      );
     });
 
     it('formatDate formats Date to ISO UTC string', () => {

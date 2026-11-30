@@ -76,7 +76,7 @@ export class OrderQueryService {
         const [orders, total] = await Promise.all([
             this.prisma.order.findMany({
                 where,
-                orderBy: { createdAt: 'desc' },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
                 skip: (page - 1) * pageSize,
                 take: pageSize,
             }),

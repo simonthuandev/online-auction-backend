@@ -61,21 +61,28 @@ export interface ListBidsQuery {
 }
 
 export function formatDecimal(val: Prisma.Decimal | number | string): string {
-  if (
-    val !== null &&
-    val !== undefined &&
-    typeof (val as { toFixed?: (d: number) => string }).toFixed === 'function'
-  ) {
-    return (val as { toFixed: (d: number) => string }).toFixed(0);
+  if (val === null || val === undefined) {
+    return '';
+  }
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? String(Math.trunc(val)) : String(val);
   }
   if (typeof val === 'string') {
-    const parsed = Number(val);
-    if (!Number.isNaN(parsed)) {
-      return String(Math.round(parsed));
+    const match = /^\s*(-?\d+)(?:\.\d+)?\s*$/.exec(val);
+    if (match) {
+      return BigInt(match[1]).toString();
     }
     return val;
   }
-  return String(Math.round(Number(val)));
+  if (
+    typeof val === 'object' &&
+    typeof (val as { toFixed?: (d: number) => string }).toFixed === 'function'
+  ) {
+    const fixed = (val as { toFixed: (d: number) => string }).toFixed(0);
+    const match = /^\s*(-?\d+)\s*$/.exec(fixed);
+    return match ? BigInt(match[1]).toString() : fixed;
+  }
+  return String(val);
 }
 
 export function formatDate(val: Date | string): string {
