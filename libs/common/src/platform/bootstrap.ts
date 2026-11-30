@@ -41,7 +41,10 @@ export function loadPlatformEnvironment(service: string) {
 export async function bootstrap(service: string, module: Type<unknown>) {
   const app = await NestFactory.create(module, { bodyParser: false });
   app.enableCors({
-    origin: (process.env.CORS_ORIGINS || '').split(','),
+    origin: (process.env.CORS_ORIGINS || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
     allowedHeaders: [
       'Authorization',
       'Content-Type',

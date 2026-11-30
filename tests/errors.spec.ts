@@ -248,6 +248,39 @@ describe('PLAT-02: Database error to HTTP mapping (Unit Tests)', () => {
     });
     expect(JSON.stringify(res.body)).not.toContain('password');
   });
+
+  it('normalizes array messages, preserves details, maps 413 and PG 22003', () => {
+    const validationErr = new BadRequestException({
+      message: ['field A is required', 'field B must be positive'],
+      details: { field: 'amount' },
+    });
+    const res1 = createMockRes();
+    sendError(validationErr, createMockReq('req-arr'), res1 as unknown as Response);
+    expect(res1.statusCode).toBe(400);
+    expect(res1.body).toEqual({
+      code: 'INVALID_REQUEST',
+      message: 'field A is required; field B must be positive',
+      requestId: 'req-arr',
+      details: { field: 'amount' },
+    });
+
+    const tooLargeErr = new HttpException('Too large', HttpStatus.PAYLOAD_TOO_LARGE);
+    const res2 = createMockRes();
+    sendError(tooLargeErr, createMockReq('req-413'), res2 as unknown as Response);
+    expect(res2.statusCode).toBe(413);
+    expect(res2.body.code).toBe('PAYLOAD_TOO_LARGE');
+
+    const numericOverflow = new Error('numeric field overflow');
+    (numericOverflow as unknown as { code: string }).code = '22003';
+    const res3 = createMockRes();
+    sendError(numericOverflow, createMockReq('req-22003'), res3 as unknown as Response);
+    expect(res3.statusCode).toBe(400);
+    expect(res3.body).toEqual({
+      code: 'INVALID_REQUEST',
+      message: 'Invalid request',
+      requestId: 'req-22003',
+    });
+  });
 });
 
 describe.skipIf(!integration)('PLAT-02: Integration verification for Auction_one_open_per_product', () => {
