@@ -22,6 +22,7 @@ import { LifecycleRepository } from './lifecycle/lifecycle.repository.js';
     LifecycleRepository,
   ],
   imports: [
+    PrismaModule,
     PlatformModule.register(PrismaModule, {
       provide: PLATFORM_DB,
       inject: [PrismaService],

@@ -90,13 +90,24 @@ export class ProductService {
       search?: string;
     },
   ): Promise<ProductPage> {
+    const trimmedCategoryId = filter.categoryId?.trim();
+    if (trimmedCategoryId) {
+      const uuidPattern =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (!uuidPattern.test(trimmedCategoryId)) {
+        throw new BadRequestException('Invalid categoryId filter');
+      }
+    }
+
+    const trimmedSearch = filter.search?.trim();
     const normalizedFilter: ProductListFilter = {
-      categoryId: filter.categoryId,
-      search: filter.search,
+      categoryId: trimmedCategoryId || undefined,
+      search: trimmedSearch || undefined,
     };
-    if (filter.status !== undefined) {
-      assertProductStatus(filter.status);
-      normalizedFilter.status = filter.status;
+    const trimmedStatus = filter.status?.trim();
+    if (trimmedStatus) {
+      assertProductStatus(trimmedStatus);
+      normalizedFilter.status = trimmedStatus;
     }
     if (normalizedFilter.status === 'DRAFT')
       return { items: [], page, pageSize, total: 0 };
