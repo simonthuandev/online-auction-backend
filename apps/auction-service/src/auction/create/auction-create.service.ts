@@ -239,11 +239,5 @@ export class AuctionCreateService {
     if (endDate.getTime() <= startDate.getTime()) {
       throw new BadRequestException('endTime must be after startTime');
     }
-
-    if (startDate.getTime() < Date.now() - 5000) {
-      throw new BadRequestException(
-        'startTime must be at or after current time (-5s tolerance)',
-      );
-    }
   }
 }

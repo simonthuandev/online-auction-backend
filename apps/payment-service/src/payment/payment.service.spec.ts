@@ -33,6 +33,7 @@ describe('PaymentService', () => {
 
     beforeEach(() => {
         mockDb = {
+            query: vi.fn().mockResolvedValue([{ dbNow: new Date() }]),
             transaction: vi.fn(async (cb: any) => {
                 const mockTx = {
                     query: vi.fn(),
@@ -48,7 +49,7 @@ describe('PaymentService', () => {
                 findUnique: vi.fn(),
             },
             paymentAttempt: {
-                update: vi.fn(),
+                updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             },
         };
 
@@ -130,12 +131,16 @@ describe('PaymentService', () => {
         it('creates COD payment successfully when order is valid', async () => {
             let capturedInsertAttemptSql = '';
             let capturedAttemptArgs: any[] = [];
+            let insertedPaymentId = paymentId;
             mockDb.transaction = vi.fn(async (cb: any) => {
                 let capturedHash = '';
                 const mockTx = {
                     execute: vi.fn(async (sql: string, ...args: any[]) => {
                         if (sql.includes('IdempotencyRecord')) {
                             capturedHash = args[4];
+                        }
+                        if (sql.includes('INSERT INTO "Payment"')) {
+                            insertedPaymentId = args[0];
                         }
                         if (sql.includes('PaymentAttempt')) {
                             capturedInsertAttemptSql = sql;
@@ -146,7 +151,18 @@ describe('PaymentService', () => {
                         if (sql.includes('IdempotencyRecord')) {
                             return [{ requestHash: capturedHash, response: null, statusCode: null }];
                         }
-                        return []; // Không có payment hay attempt cũ
+                        if (sql.includes('FROM "Payment"') && !sql.includes('PaymentAttempt')) {
+                            return [{
+                                id: insertedPaymentId,
+                                orderId,
+                                userId: buyerId,
+                                amount: '200000',
+                                currency: 'VND',
+                                status: 'PENDING',
+                                dbNow: new Date(),
+                            }];
+                        }
+                        return []; // Không có attempt cũ
                     }),
                 };
                 return cb(mockTx);
@@ -458,11 +474,46 @@ describe('PaymentService', () => {
                 ],
             });
 
+            const fixedDbNow = new Date();
+            mockDb.query.mockResolvedValueOnce([{ dbNow: fixedDbNow }]);
+
             const result = await service.getPaymentByOrderId(orderId, { sub: buyerId, role: 'USER' } as any);
-            expect(mockPrisma.paymentAttempt.update).toHaveBeenCalledWith({
-                where: { id: attemptId },
+            expect(mockPrisma.paymentAttempt.updateMany).toHaveBeenCalledWith({
+                where: {
+                    id: attemptId,
+                    status: 'PENDING',
+                    expiresAt: { lte: fixedDbNow },
+                },
                 data: { status: 'EXPIRED' },
             });
+            expect(result.paymentUrl).toBeNull();
+        });
+
+        it('handles concurrent updateMany returning count 0 safely without error', async () => {
+            const attemptId = randomUUID();
+            const fixedDbNow = new Date();
+            mockDb.query.mockResolvedValueOnce([{ dbNow: fixedDbNow }]);
+            mockPrisma.paymentAttempt.updateMany.mockResolvedValueOnce({ count: 0 });
+            mockPrisma.payment.findUnique.mockResolvedValueOnce({
+                id: paymentId,
+                orderId,
+                userId: buyerId,
+                amount: new Decimal(200000),
+                currency: 'VND',
+                status: 'SUCCESS',
+                attempts: [
+                    {
+                        id: attemptId,
+                        paymentMethod: 'COD',
+                        providerReference: 'ref-race',
+                        status: 'PENDING',
+                        expiresAt: new Date(Date.now() - 1000 * 60),
+                    },
+                ],
+            });
+
+            const result = await service.getPaymentByOrderId(orderId, { sub: buyerId, role: 'USER' } as any);
+            expect(result.status).toBe('SUCCESS');
             expect(result.paymentUrl).toBeNull();
         });
     });

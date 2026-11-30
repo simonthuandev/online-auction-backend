@@ -31,6 +31,7 @@ interface PaymentAttemptRow {
     providerReference: string;
     status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
     expiresAt: string | Date;
+    dbNow?: string | Date;
 }
 
 @Injectable()
@@ -54,7 +55,11 @@ export class CodService {
             throw new ForbiddenException('Forbidden: Only ADMIN can confirm COD payments');
         }
 
-        return this.db.transaction(async (tx) => {
+        type TxResult =
+            | { expired: true }
+            | { expired: false; payment: PaymentResponse };
+
+        const result = await this.db.transaction<TxResult>(async (tx) => {
             // Khóa Payment FOR UPDATE
             const payments = await tx.query<PaymentRow>(
                 'SELECT id, "orderId", "userId", amount::text, currency, status FROM "Payment" WHERE id = $1 FOR UPDATE',
@@ -76,13 +81,16 @@ export class CodService {
                 if (codSuccessAttempts.length > 0) {
                     // xác nhận COD thành công trước đó -> trả về 200, KHÔNG phát event thứ hai
                     return {
-                        id: payment.id,
-                        orderId: payment.orderId,
-                        userId: payment.userId,
-                        amount: String(payment.amount).split('.')[0],
-                        currency: payment.currency as 'VND',
-                        status: 'SUCCESS',
-                        paymentUrl: null,
+                        expired: false,
+                        payment: {
+                            id: payment.id,
+                            orderId: payment.orderId,
+                            userId: payment.userId,
+                            amount: String(payment.amount).split('.')[0],
+                            currency: payment.currency as 'VND',
+                            status: 'SUCCESS',
+                            paymentUrl: null,
+                        },
                     };
                 }
 
@@ -94,9 +102,9 @@ export class CodService {
                 throw new ConflictException(`Payment is in ${payment.status} status and cannot be confirmed`);
             }
 
-            // Tìm attempt COD đang PENDING chưa hết hạn
+            // Tìm attempt COD đang PENDING và lấy UTC clock từ PostgreSQL
             const attempts = await tx.query<PaymentAttemptRow>(
-                'SELECT id, "paymentId", "paymentMethod", "providerReference", status, "expiresAt" FROM "PaymentAttempt" WHERE "paymentId" = $1 AND "paymentMethod" = \'COD\' AND status = \'PENDING\' FOR UPDATE',
+                'SELECT id, "paymentId", "paymentMethod", "providerReference", status, "expiresAt", timezone(\'UTC\', now()) AS "dbNow" FROM "PaymentAttempt" WHERE "paymentId" = $1 AND "paymentMethod" = \'COD\' AND status = \'PENDING\' FOR UPDATE',
                 paymentId,
             );
 
@@ -105,28 +113,28 @@ export class CodService {
                 throw new ConflictException('No pending COD attempt found for this payment');
             }
 
-            const now = new Date();
+            const now = new Date(attempt.dbNow ?? Date.now());
             if (new Date(attempt.expiresAt) <= now) {
-                // hết hạn -> cập nhật EXPIRED và báo 409
+                // hết hạn -> cập nhật EXPIRED và return để transaction COMMIT trạng thái EXPIRED trước khi ném 409
                 await tx.execute(
-                    'UPDATE "PaymentAttempt" SET status = \'EXPIRED\', "updatedAt" = now() WHERE id = $1',
+                    'UPDATE "PaymentAttempt" SET status = \'EXPIRED\', "updatedAt" = timezone(\'UTC\', now()) WHERE id = $1',
                     attempt.id,
                 );
-                throw new ConflictException('COD payment attempt has expired');
+                return { expired: true };
             }
 
             // Cập nhật attempt và payment sang SUCCESS
             const transactionId = `COD-${attempt.providerReference}`;
 
             await tx.execute(
-                'UPDATE "PaymentAttempt" SET status = \'SUCCESS\', "transactionId" = $1, "paidAt" = $2::timestamp, "updatedAt" = now() WHERE id = $3',
+                'UPDATE "PaymentAttempt" SET status = \'SUCCESS\', "transactionId" = $1, "paidAt" = $2::timestamp, "updatedAt" = timezone(\'UTC\', now()) WHERE id = $3',
                 transactionId,
                 now.toISOString(),
                 attempt.id,
             );
 
             await tx.execute(
-                'UPDATE "Payment" SET status = \'SUCCESS\', "paidAt" = $1::timestamp, "updatedAt" = now() WHERE id = $2',
+                'UPDATE "Payment" SET status = \'SUCCESS\', "paidAt" = $1::timestamp, "updatedAt" = timezone(\'UTC\', now()) WHERE id = $2',
                 now.toISOString(),
                 payment.id,
             );
@@ -159,14 +167,23 @@ export class CodService {
             await enqueueEvent(tx, event);
 
             return {
-                id: payment.id,
-                orderId: payment.orderId,
-                userId: payment.userId,
-                amount: String(payment.amount).split('.')[0],
-                currency: payment.currency as 'VND',
-                status: 'SUCCESS',
-                paymentUrl: null,
+                expired: false,
+                payment: {
+                    id: payment.id,
+                    orderId: payment.orderId,
+                    userId: payment.userId,
+                    amount: String(payment.amount).split('.')[0],
+                    currency: payment.currency as 'VND',
+                    status: 'SUCCESS',
+                    paymentUrl: null,
+                },
             };
         });
+
+        if (result.expired) {
+            throw new ConflictException('COD payment attempt has expired');
+        }
+
+        return result.payment;
     }
 }

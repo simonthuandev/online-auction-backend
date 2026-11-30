@@ -15,6 +15,7 @@ import { NotificationConsumer } from './notification/consumers/notification.cons
     NotificationConsumer,
   ],
   imports: [
+    PrismaModule,
     PlatformModule.register(PrismaModule, {
       provide: PLATFORM_DB,
       inject: [PrismaService],

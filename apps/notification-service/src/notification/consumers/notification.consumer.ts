@@ -88,7 +88,7 @@ export class NotificationConsumer {
     for (const draft of drafts) {
       const rows = await tx.query<NotificationRecord>(
         `INSERT INTO "Notification" ("id", "userId", "sourceEventId", "title", "message", "type", "isRead", "metadata", "createdAt")
-         VALUES ($1, $2, $3, $4, $5, $6::"NotificationType", false, $7::jsonb, now())
+         VALUES ($1, $2, $3, $4, $5, $6::"NotificationType", false, $7::jsonb, timezone('UTC', now()))
          ON CONFLICT ("sourceEventId", "userId", "type") DO NOTHING
          RETURNING "id", "userId", "sourceEventId", "title", "message", "type", "isRead", "metadata", "createdAt"`,
         randomUUID(),

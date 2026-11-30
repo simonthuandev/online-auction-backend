@@ -39,6 +39,7 @@ interface PaymentRow {
     amount: number | string;
     currency: string;
     status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
+    dbNow?: string | Date;
 }
 
 interface PaymentAttemptRow {
@@ -107,41 +108,33 @@ export class PaymentService {
             body,
             201,
             async (tx) => {
-                const now = new Date();
+                // Đảm bảo Payment tồn tại an toàn trước khi FOR UPDATE (tránh race condition chèn trùng orderId)
+                await tx.execute(
+                    'INSERT INTO "Payment" (id, "orderId", "userId", amount, currency, status, "createdAt", "updatedAt") VALUES ($1, $2, $3, $4::numeric, $5, \'PENDING\', timezone(\'UTC\', now()), timezone(\'UTC\', now())) ON CONFLICT ("orderId") DO NOTHING',
+                    randomUUID(),
+                    orderContext.orderId,
+                    orderContext.buyerId,
+                    orderContext.amount,
+                    orderContext.currency,
+                );
 
-                // Kiểm tra Payment đã tồn tại cho orderId này chưa
+                // Khóa dòng Payment và đọc UTC clock từ PostgreSQL
                 const payments = await tx.query<PaymentRow>(
-                    'SELECT id, "orderId", "userId", amount::text, currency, status FROM "Payment" WHERE "orderId" = $1 FOR UPDATE',
+                    'SELECT id, "orderId", "userId", amount::text, currency, status, timezone(\'UTC\', now()) AS "dbNow" FROM "Payment" WHERE "orderId" = $1 FOR UPDATE',
                     orderId,
                 );
 
-                let payment = payments[0];
-
-                if (payment) {
-                    // Nếu đã thanh toán thành công -> quăng 409 Conflict
-                    if (payment.status === 'SUCCESS') {
-                        throw new ConflictException('Payment has already succeeded');
-                    }
-                } else {
-                    // Tạo mới Payment
-                    const paymentId = randomUUID();
-                    await tx.execute(
-                        'INSERT INTO "Payment" (id, "orderId", "userId", amount, currency, status, "updatedAt") VALUES ($1, $2, $3, $4::numeric, $5, \'PENDING\', now())',
-                        paymentId,
-                        orderContext.orderId,
-                        orderContext.buyerId,
-                        orderContext.amount,
-                        orderContext.currency,
-                    );
-                    payment = {
-                        id: paymentId,
-                        orderId: orderContext.orderId,
-                        userId: orderContext.buyerId,
-                        amount: orderContext.amount,
-                        currency: orderContext.currency,
-                        status: 'PENDING',
-                    };
+                const payment = payments[0];
+                if (!payment) {
+                    throw new ConflictException('Payment record could not be locked');
                 }
+
+                // Nếu đã thanh toán thành công -> quăng 409 Conflict
+                if (payment.status === 'SUCCESS') {
+                    throw new ConflictException('Payment has already succeeded');
+                }
+
+                const dbNow = payment.dbNow ? new Date(payment.dbNow) : new Date();
 
                 // Tìm attempt đang PENDING của Payment này
                 const attempts = await tx.query<PaymentAttemptRow>(
@@ -151,10 +144,10 @@ export class PaymentService {
 
                 let activeAttempt: PaymentAttemptRow | undefined = attempts[0];
 
-                // Lazy expire: Nếu attempt cũ đã quá hạn -> đổi status thành EXPIRED
-                if (activeAttempt && new Date(activeAttempt.expiresAt) <= now) {
+                // Lazy expire: Nếu attempt cũ đã quá hạn -> đổi status thành EXPIRED theo dbNow
+                if (activeAttempt && new Date(activeAttempt.expiresAt) <= dbNow) {
                     await tx.execute(
-                        'UPDATE "PaymentAttempt" SET status = \'EXPIRED\', "updatedAt" = now() WHERE id = $1',
+                        'UPDATE "PaymentAttempt" SET status = \'EXPIRED\', "updatedAt" = timezone(\'UTC\', now()) WHERE id = $1',
                         activeAttempt.id,
                     );
                     activeAttempt = undefined;
@@ -175,12 +168,12 @@ export class PaymentService {
                 if (!activeAttempt) {
                     const attemptId = randomUUID();
                     const providerReference = randomUUID().replaceAll('-', '');
-                    // Quyết định #8: COD hạn 7 ngày, VNPay 15 phút
+                    // Quyết định #8: COD hạn 7 ngày, VNPay 15 phút (tính từ dbNow)
                     const durationMs = paymentMethod === 'COD' ? 7 * 24 * 60 * 60 * 1000 : 15 * 60 * 1000;
-                    const expiresAt = new Date(Date.now() + durationMs);
+                    const expiresAt = new Date(dbNow.getTime() + durationMs);
 
                     await tx.execute(
-                        'INSERT INTO "PaymentAttempt" (id, "paymentId", "paymentMethod", "providerReference", status, "expiresAt", "updatedAt") VALUES ($1, $2, $3::"PaymentMethod", $4, \'PENDING\', $5::timestamp, now())',
+                        'INSERT INTO "PaymentAttempt" (id, "paymentId", "paymentMethod", "providerReference", status, "expiresAt", "createdAt", "updatedAt") VALUES ($1, $2, $3::"PaymentMethod", $4, \'PENDING\', $5::timestamp, timezone(\'UTC\', now()), timezone(\'UTC\', now()))',
                         attemptId,
                         payment.id,
                         paymentMethod,
@@ -247,14 +240,26 @@ export class PaymentService {
             throw new ForbiddenException('Forbidden: You do not have access to this payment');
         }
 
-        // Quyết định #8: Lazy expire khi đọc
+        // Quyết định #8: Lazy expire có điều kiện khi đọc (dùng UTC DB clock, tránh ghi đè SUCCESS)
         let pendingAttempt = payment.attempts[0];
-        if (pendingAttempt && new Date(pendingAttempt.expiresAt) <= new Date()) {
-            await this.prisma.paymentAttempt.update({
-                where: { id: pendingAttempt.id },
-                data: { status: 'EXPIRED' },
-            });
-            pendingAttempt = undefined as any;
+        if (pendingAttempt) {
+            const dbTimeRows = await this.db.query<{ dbNow: Date | string }>(
+                'SELECT timezone(\'UTC\', now()) AS "dbNow"',
+            );
+            const nowDate = dbTimeRows?.[0]?.dbNow
+                ? new Date(dbTimeRows[0].dbNow)
+                : new Date();
+            if (new Date(pendingAttempt.expiresAt) <= nowDate) {
+                await this.prisma.paymentAttempt.updateMany({
+                    where: {
+                        id: pendingAttempt.id,
+                        status: 'PENDING',
+                        expiresAt: { lte: nowDate },
+                    },
+                    data: { status: 'EXPIRED' },
+                });
+                pendingAttempt = undefined as any;
+            }
         }
 
         let paymentUrl: string | null = null;

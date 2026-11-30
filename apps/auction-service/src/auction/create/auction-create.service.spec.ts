@@ -120,6 +120,31 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
 
     it('throws BadRequestException if startTime < now - 5s (Decision #3)', async () => {
       const pastStartTime = new Date(Date.now() - 10000).toISOString();
+      mockDb.transaction.mockImplementationOnce(
+        async (fn: (tx: Transaction) => Promise<unknown>) => {
+          let capturedHash = '';
+          const fakeTx = {
+            execute: vi.fn().mockImplementation((sql: string, ...args: unknown[]) => {
+              if (sql.includes('INSERT INTO "IdempotencyRecord"')) {
+                capturedHash = String(args[4]);
+              }
+              return Promise.resolve(1);
+            }),
+            query: vi.fn().mockImplementation((sql: string) => {
+              if (sql.includes('SELECT "requestHash"')) {
+                return Promise.resolve([
+                  { requestHash: capturedHash, response: null, statusCode: null },
+                ]);
+              }
+              if (sql.includes("SELECT timezone('UTC', now())")) {
+                return Promise.resolve([{ dbNow: new Date() }]);
+              }
+              return Promise.resolve([]);
+            }),
+          };
+          return fn(fakeTx as unknown as Transaction);
+        },
+      );
       await expect(
         createService.createAuction(sellerId, idempotencyKey, {
           ...validBody,

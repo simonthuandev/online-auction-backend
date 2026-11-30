@@ -84,7 +84,7 @@ Chỉ có `COD` (tiền mặt khi nhận hàng) và `VNPAY`; đây là giá tr�
 - **Đầu vào/Đầu ra**: Request không yêu cầu body, `{id}` là Payment ID. Phản hồi thành công `200 OK` với thông tin Payment đã cập nhật trạng thái `SUCCESS`.
 - **Xử lý giao dịch**:
   1. Khóa Payment bằng `SELECT ... FOR UPDATE` để chống race condition.
-  2. Tìm `PaymentAttempt` phương thức COD đang `PENDING` chưa hết hạn. Nếu đã hết hạn thì đánh dấu `FAILED` và trả `409 Conflict`. Nếu không tìm thấy attempt hợp lệ trả `409 Conflict`.
+  2. Tìm `PaymentAttempt` phương thức COD đang `PENDING` chưa hết hạn. Nếu đã hết hạn thì đánh dấu `EXPIRED` và trả `409 Conflict`. Nếu không tìm thấy attempt hợp lệ trả `409 Conflict`.
   3. Cập nhật `PaymentAttempt` và `Payment` sang `SUCCESS`. `paidAt` do server gán thời gian hiện tại (`new Date().toISOString()`), `transactionId` gán theo mẫu `COD-${attempt.providerReference}`.
   4. Ghi outbox event `payment.succeeded` (`aggregateId = payment.id`, `aggregateVersion = 1`) trong cùng local transaction.
 - **Tính Idempotent**:

@@ -122,11 +122,15 @@ export class PaymentConsumer {
         }
 
         if (order.status === 'PENDING_PAYMENT') {
+            const parsedPaidAt = new Date(payload.paidAt);
+            if (Number.isNaN(parsedPaidAt.getTime())) {
+                throw new PermanentMessageError('INVALID_PAYMENT_PAYLOAD: invalid paidAt');
+            }
             // Cập nhật Order sang PAID
             await tx.execute(
-                'UPDATE "Order" SET status = \'PAID\'::"OrderStatus", "paymentId" = $1, "paidAt" = $2::timestamp, "updatedAt" = now() WHERE id = $3',
+                'UPDATE "Order" SET status = \'PAID\'::"OrderStatus", "paymentId" = $1, "paidAt" = $2::timestamp, "updatedAt" = timezone(\'UTC\', now()) WHERE id = $3',
                 payload.paymentId,
-                new Date(payload.paidAt).toISOString(),
+                parsedPaidAt.toISOString(),
                 order.id,
             );
         }

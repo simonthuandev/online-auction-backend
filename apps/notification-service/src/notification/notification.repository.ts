@@ -3,7 +3,7 @@ import {
   Prisma,
   type Notification,
 } from '@prisma/client/notification/index.js';
-import type { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 export type NotificationRecord = Notification;
 

@@ -107,4 +107,19 @@ describe('OrderConsumer - auction.ended', () => {
     );
     expect(mockTx.execute).not.toHaveBeenCalled();
   });
+
+  it('throws PermanentMessageError when currency is not VND', async () => {
+    const usdEvent: AuctionEndedEvent = {
+      ...validEvent,
+      payload: {
+        ...validEvent.payload,
+        currency: 'USD' as 'VND',
+      },
+    };
+
+    await expect(consumer.handleAuctionEnded(mockTx, usdEvent)).rejects.toBeInstanceOf(
+      PermanentMessageError,
+    );
+    expect(mockTx.execute).not.toHaveBeenCalled();
+  });
 });

@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Principal } from '@app/common/platform/security.js';
+import type { Principal } from '@app/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 type CategoryResponse = {
@@ -67,9 +67,9 @@ export class CategoryService {
     pageSize: number,
     search = '',
   ): Promise<CategoryPage> {
-    const escapedSearch = search.replace(/[\\%_]/g, '\\$&');
-    const where = escapedSearch
-      ? { name: { contains: escapedSearch, mode: 'insensitive' as const } }
+    const normalizedSearch = search.trim();
+    const where = normalizedSearch
+      ? { name: { contains: normalizedSearch, mode: 'insensitive' as const } }
       : undefined;
     const [categories, total] = await Promise.all([
       this.prisma.category.findMany({

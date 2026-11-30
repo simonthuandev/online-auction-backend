@@ -7,6 +7,28 @@ import type { Server, Namespace } from 'socket.io';
 import { AccessTokens } from './security.js';
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function parseCorsOrigins(raw = ''): string[] {
+  return raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
+export function authorizeSocketHandshake(
+  service: string,
+  rawToken: unknown,
+  tokens: AccessTokens,
+) {
+  const hasToken = typeof rawToken === 'string' ? rawToken.trim().length > 0 : rawToken !== undefined && rawToken !== null;
+  if (service === 'auction' && !hasToken) {
+    return null;
+  }
+  if (typeof rawToken !== 'string' || rawToken.trim().length === 0) {
+    throw new Error('UNAUTHORIZED');
+  }
+  return tokens.verify(rawToken);
+}
+
 @Injectable()
 export class Realtime implements OnModuleDestroy {
   private io?: Server;
@@ -18,7 +40,7 @@ export class Realtime implements OnModuleDestroy {
     if (!['auction', 'notification'].includes(service)) return;
     const io = new IoAdapter(app).createIOServer(0, {
       transports: ['websocket'],
-      cors: { origin: (process.env.CORS_ORIGINS || '').split(',') },
+      cors: { origin: parseCorsOrigins(process.env.CORS_ORIGINS) },
     } as never) as Server;
     this.io = io;
     const opts = {
@@ -37,7 +59,11 @@ export class Realtime implements OnModuleDestroy {
     this.namespace = ns;
     ns.use((socket, next) => {
       try {
-        socket.data.user = this.tokens.verify(socket.handshake.auth.token);
+        socket.data.user = authorizeSocketHandshake(
+          service,
+          socket.handshake.auth?.token,
+          this.tokens,
+        );
         next();
       } catch {
         next(new Error('UNAUTHORIZED'));
@@ -45,14 +71,17 @@ export class Realtime implements OnModuleDestroy {
     });
     ns.on('connection', (socket) => {
       const user = socket.data.user;
-      const timer = setTimeout(
-        () => socket.disconnect(true),
-        Math.max(0, user.exp * 1000 - Date.now()),
-      );
-      timer.unref();
-      socket.on('disconnect', () => clearTimeout(timer));
-      if (service === 'notification') void socket.join(`user:${user.sub}`);
-      else
+      if (user?.exp) {
+        const timer = setTimeout(
+          () => socket.disconnect(true),
+          Math.max(0, user.exp * 1000 - Date.now()),
+        );
+        timer.unref();
+        socket.on('disconnect', () => clearTimeout(timer));
+      }
+      if (service === 'notification' && user?.sub)
+        void socket.join(`user:${user.sub}`);
+      else if (service === 'auction')
         for (const action of ['subscribe', 'unsubscribe'])
           socket.on(
             `auction:${action}`,

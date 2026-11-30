@@ -192,6 +192,18 @@ describe('ProductService', () => {
     expect(products.list).not.toHaveBeenCalled();
   });
 
+  it('ignores empty status/categoryId/search filters and rejects non-UUID categoryId', async () => {
+    await service.list(1, 20, { status: '', categoryId: '   ', search: '  ' });
+    expect(products.list).toHaveBeenCalledWith(1, 20, {
+      categoryId: undefined,
+      search: undefined,
+    });
+
+    await expect(
+      service.list(1, 20, { categoryId: 'not-a-uuid' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('maps detail fields explicitly and includes category and images only', async () => {
     products.findById.mockResolvedValue({
       ...product,

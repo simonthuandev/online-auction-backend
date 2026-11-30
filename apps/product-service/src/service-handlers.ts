@@ -58,16 +58,19 @@ export class ServiceHandlers implements OnModuleInit {
         Number(request.query.pageSize ?? 20),
         {
           categoryId:
-            typeof request.query.categoryId === 'string'
-              ? request.query.categoryId
+            typeof request.query.categoryId === 'string' &&
+            request.query.categoryId.trim().length > 0
+              ? request.query.categoryId.trim()
               : undefined,
           status:
-            typeof request.query.status === 'string'
-              ? request.query.status
+            typeof request.query.status === 'string' &&
+            request.query.status.trim().length > 0
+              ? request.query.status.trim()
               : undefined,
           search:
-            typeof request.query.search === 'string'
-              ? request.query.search
+            typeof request.query.search === 'string' &&
+            request.query.search.trim().length > 0
+              ? request.query.search.trim()
               : undefined,
         },
       ),

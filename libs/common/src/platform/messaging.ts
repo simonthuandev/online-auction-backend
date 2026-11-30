@@ -167,11 +167,11 @@ export class Messaging implements OnApplicationBootstrap, OnModuleDestroy {
           routingKey: string;
           envelope: IntegrationEvent;
         }>(
-          `SELECT o.* FROM "OutboxEvent" o WHERE o.status <> 'SENT' AND o."availableAt" <= now() AND (o."leaseUntil" IS NULL OR o."leaseUntil" < now()) AND NOT EXISTS (SELECT 1 FROM "OutboxEvent" older WHERE older."aggregateId"=o."aggregateId" AND older."aggregateVersion"<o."aggregateVersion" AND older.status<>'SENT') ORDER BY o."createdAt" LIMIT 10 FOR UPDATE SKIP LOCKED`,
+          `SELECT o.* FROM "OutboxEvent" o WHERE o.status <> 'SENT' AND o."availableAt" <= timezone('UTC', now()) AND (o."leaseUntil" IS NULL OR o."leaseUntil" < timezone('UTC', now())) AND NOT EXISTS (SELECT 1 FROM "OutboxEvent" older WHERE older."aggregateId"=o."aggregateId" AND older."aggregateVersion"<o."aggregateVersion" AND older.status<>'SENT') ORDER BY o."createdAt" LIMIT 10 FOR UPDATE SKIP LOCKED`,
         );
         for (const row of pending)
           await tx.execute(
-            'UPDATE "OutboxEvent" SET "leaseOwner"=$1,"leaseUntil"=now()+interval \'15 seconds\' WHERE id=$2',
+            'UPDATE "OutboxEvent" SET "leaseOwner"=$1,"leaseUntil"=timezone(\'UTC\', now())+interval \'15 seconds\' WHERE id=$2',
             this.owner,
             row.id,
           );
@@ -181,7 +181,7 @@ export class Messaging implements OnApplicationBootstrap, OnModuleDestroy {
         try {
           await this.rmq.publish(row.exchange, row.routingKey, row.envelope);
           await this.db.execute(
-            'UPDATE "OutboxEvent" SET status=\'SENT\',"sentAt"=now(),"leaseUntil"=NULL,"leaseOwner"=NULL WHERE id=$1 AND "leaseOwner"=$2',
+            'UPDATE "OutboxEvent" SET status=\'SENT\',"sentAt"=timezone(\'UTC\', now()),"leaseUntil"=NULL,"leaseOwner"=NULL WHERE id=$1 AND "leaseOwner"=$2',
             row.id,
             this.owner,
           );
@@ -205,7 +205,7 @@ export class Messaging implements OnApplicationBootstrap, OnModuleDestroy {
           }
         } catch (error) {
           await this.db.execute(
-            'UPDATE "OutboxEvent" SET attempts=attempts+1,"lastError"=$1,"availableAt"=now()+interval \'5 seconds\',"leaseUntil"=NULL,"leaseOwner"=NULL WHERE id=$2 AND "leaseOwner"=$3',
+            'UPDATE "OutboxEvent" SET attempts=attempts+1,"lastError"=$1,"availableAt"=timezone(\'UTC\', now())+interval \'5 seconds\',"leaseUntil"=NULL,"leaseOwner"=NULL WHERE id=$2 AND "leaseOwner"=$3',
             error instanceof Error ? error.message : 'publish failed',
             row.id,
             this.owner,
