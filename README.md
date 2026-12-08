@@ -27,6 +27,7 @@ docker compose ps -a
 npm run db:seed
 npm run platform:check
 npm run platform:smoke
+npm run platform:e2e
 ```
 **Không gửi `.env`, `.local/keys/`, token hoặc credential qua Git.** Mỗi máy tự setup. Private key chỉ Auth được mount; không sửa quyền thành đọc công khai để chữa lỗi.
 
@@ -193,7 +194,7 @@ Platform tự động bắt các lỗi ràng buộc Database (từ Prisma ORM, r
 |---|---|---|---|---|
 | `P2002` / `23505` | Unique constraint (unique index, partial unique index) | `409` | `CONFLICT` | `Resource already exists` |
 | `P2003` / `23503` | Foreign key constraint (ràng buộc khóa ngoại) | `409` | `CONFLICT` | `Resource conflict` |
-| `23514` | CHECK constraint (ràng buộc giá trị hợp lệ) | `400` | `INVALID_REQUEST` | `Invalid request` |
+| `23514` / `22003` | CHECK constraint hoặc numeric field overflow | `400` | `INVALID_REQUEST` | `Invalid request` |
 | `P2025` | Record not found (bản ghi cập nhật/xóa không tồn tại) | `404` | `NOT_FOUND` | `Resource not found` |
 
 ```bash
