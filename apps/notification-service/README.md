@@ -138,7 +138,7 @@ Consumer lắng nghe hàng đợi `queue.notification.events` từ RabbitMQ đ�
 - Sử dụng câu lệnh SQL có tham số hóa:
   ```sql
   INSERT INTO "Notification" ("id", "userId", "sourceEventId", "title", "message", "type", "isRead", "metadata", "createdAt")
-  VALUES ($1, $2, $3, $4, $5, $6::"NotificationType", false, $7::jsonb, now())
+  VALUES ($1, $2, $3, $4, $5, $6::"NotificationType", false, $7::jsonb, timezone('UTC', now()))
   ON CONFLICT ("sourceEventId", "userId", "type") DO NOTHING
   RETURNING "id", "userId", "sourceEventId", "title", "message", "type", "isRead", "metadata", "createdAt"
   ```
