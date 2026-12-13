@@ -377,6 +377,10 @@ services:
       NODE_ENV: 'production'
       INTERNAL_PAYMENT_KEY: '${INTERNAL_PAYMENT_KEY}'
       ORDER_SERVICE_URL: 'http://order-service:3004'
+      VNPAY_TMN_CODE: '${VNPAY_TMN_CODE:-}'
+      VNPAY_HASH_SECRET: '${VNPAY_HASH_SECRET:-}'
+      VNPAY_PAY_URL: '${VNPAY_PAY_URL:-}'
+      VNPAY_RETURN_URL: '${VNPAY_RETURN_URL:-}'
     volumes:
       - './.local/keys/public.pem:/run/keys/public.pem:ro'
     stop_grace_period: '15s'
