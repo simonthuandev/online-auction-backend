@@ -121,6 +121,26 @@ describe('contracts', () => {
     for (const paymentMethod of ['CASH', '', null])
       expect(check({ orderId, paymentMethod })).toBe(false);
   });
+  it('accepts idToken or authorization code payloads for Google OAuth', () => {
+    const doc = document('auth');
+    const schema =
+      doc.paths['/api/auth/google'].post.requestBody!.content['application/json']
+        .schema;
+    const check = validator(schema, doc);
+    expect(check({ idToken: 'eyJhbGciOiJSUzI1NiJ9.payload.sig' })).toBe(true);
+    expect(
+      check({
+        code: '4/0AcvDMr...',
+        redirectUri: 'http://localhost:3000/auth/google/callback',
+      }),
+    ).toBe(true);
+    expect(check({ code: '4/0AcvDMr...' })).toBe(true);
+    expect(check({})).toBe(false);
+    expect(
+      check({ redirectUri: 'http://localhost:3000/auth/google/callback' }),
+    ).toBe(false);
+    expect(check({ idToken: 'valid', unknownField: true })).toBe(false);
+  });
   it('gives each consumer its own fan-out queue', () => {
     const queues = RMQ_BINDINGS.filter((x) =>
       x.bindings.some(
