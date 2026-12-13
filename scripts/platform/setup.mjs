@@ -44,6 +44,9 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     'VNPAY_HASH_SECRET',
     'VNPAY_PAY_URL',
     'VNPAY_RETURN_URL',
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_CLIENT_SECRET',
+    'GOOGLE_REDIRECT_URI',
   ];
   const merged = { ...defaults, ...entries };
   for (const [k, v] of Object.entries(defaults)) if (!merged[k]) merged[k] = v;

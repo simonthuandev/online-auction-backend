@@ -160,6 +160,9 @@ services:
       NODE_ENV: 'production'
       JWT_PRIVATE_KEY_PATH: '/run/keys/private.pem'
       JWT_REFRESH_SECRET: '${JWT_REFRESH_SECRET}'
+      GOOGLE_CLIENT_ID: '${GOOGLE_CLIENT_ID:-}'
+      GOOGLE_CLIENT_SECRET: '${GOOGLE_CLIENT_SECRET:-}'
+      GOOGLE_REDIRECT_URI: '${GOOGLE_REDIRECT_URI:-}'
     volumes:
       - './.local/keys/public.pem:/run/keys/public.pem:ro'
       - './.local/keys/private.pem:/run/keys/private.pem:ro'
