@@ -21,6 +21,7 @@ export interface AuctionDto {
   endTime: string;
   status: AuctionStatus;
   version: number;
+  leadingBidderId: string | null;
   winnerId: string | null;
   finalPrice: string | null;
 }
@@ -107,6 +108,7 @@ export function mapAuction(auction: Auction): AuctionDto {
     endTime: formatDate(auction.endTime),
     status: auction.status,
     version: auction.version,
+    leadingBidderId: auction.leadingBidderId ?? null,
     winnerId: auction.winnerId ?? null,
     finalPrice:
       auction.finalPrice != null ? formatDecimal(auction.finalPrice) : null,
@@ -128,12 +130,31 @@ export class AuctionQueryService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listAuctions(query: ListAuctionsQuery = {}): Promise<AuctionPageDto> {
+    return this.queryAuctions({}, query, [
+      AuctionStatus.PENDING,
+      AuctionStatus.ACTIVE,
+      AuctionStatus.ENDED,
+    ]);
+  }
+
+  async listSellerAuctions(
+    sellerId: string,
+    query: ListAuctionsQuery = {},
+  ): Promise<AuctionPageDto> {
+    return this.queryAuctions({ sellerId }, query);
+  }
+
+  private async queryAuctions(
+    baseWhere: Prisma.AuctionWhereInput,
+    query: ListAuctionsQuery,
+    defaultStatuses?: AuctionStatus[],
+  ): Promise<AuctionPageDto> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
     const skip = (page - 1) * pageSize;
     const take = pageSize;
 
-    const where: Prisma.AuctionWhereInput = {};
+    const where: Prisma.AuctionWhereInput = { ...baseWhere };
 
     if (
       query.status !== undefined &&
@@ -145,9 +166,9 @@ export class AuctionQueryService {
         throw new BadRequestException('Invalid status');
       }
       where.status = statusStr as AuctionStatus;
-    } else {
+    } else if (defaultStatuses) {
       where.status = {
-        in: [AuctionStatus.PENDING, AuctionStatus.ACTIVE, AuctionStatus.ENDED],
+        in: defaultStatuses,
       };
     }
 

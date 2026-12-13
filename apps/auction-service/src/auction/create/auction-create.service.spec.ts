@@ -232,6 +232,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
       expect(result.bidIncrement).toBe(validBody.bidIncrement);
       expect(result.version).toBe(0);
       expect(result.productTitle).toBeNull();
+      expect(result.leadingBidderId).toBeNull();
       expect(result.winnerId).toBeNull();
     });
 
@@ -289,6 +290,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
         endTime: validBody.endTime,
         status: 'INITIALIZING',
         version: 0,
+        leadingBidderId: null,
         winnerId: null,
         finalPrice: null,
       };
@@ -587,6 +589,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
         endTime: validBody.endTime,
         status: 'INITIALIZING',
         version: 0,
+        leadingBidderId: null,
         winnerId: null,
         finalPrice: null,
       });

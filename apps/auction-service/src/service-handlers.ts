@@ -24,6 +24,20 @@ export class ServiceHandlers implements OnModuleInit {
       return this.auctionQuery.listAuctions(request.query || {});
     });
 
+    this.http.register(
+      'auction_get__api_seller_auctions',
+      async (request: AuthRequest) => {
+        const sellerId = request.principal?.sub;
+        if (!sellerId) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        return this.auctionQuery.listSellerAuctions(
+          sellerId,
+          request.query || {},
+        );
+      },
+    );
+
     this.http.register('auction_post__api_auctions', async (request: AuthRequest) => {
       const sellerId = request.principal?.sub;
       if (!sellerId) {
