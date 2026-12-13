@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
+  InternalHttp,
   Realtime,
   type Transaction,
   type IntegrationEvent,
@@ -13,12 +14,17 @@ import {
 } from './notification-event.builder.js';
 import { toNotificationResponse } from '../notification.mapper.js';
 import type { NotificationRecord } from '../notification.repository.js';
+import { EmailService } from '../../email/email.service.js';
 
 @Injectable()
 export class NotificationConsumer {
   private readonly logger = new Logger(NotificationConsumer.name);
 
-  constructor(private readonly realtime: Realtime) {}
+  constructor(
+    private readonly realtime: Realtime,
+    private readonly internalHttp: InternalHttp,
+    private readonly emailService: EmailService,
+  ) {}
 
   /**
    * Xử lý sự kiện bid.placed:
@@ -29,7 +35,12 @@ export class NotificationConsumer {
     event: IntegrationEvent,
   ): Promise<(() => void) | void> {
     const drafts = buildNotificationsFromBidPlaced(event);
-    return this.persistAndDispatch(tx, event.eventId, drafts);
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
   }
 
   /**
@@ -41,7 +52,12 @@ export class NotificationConsumer {
     event: IntegrationEvent,
   ): Promise<(() => void) | void> {
     const drafts = buildNotificationsFromAuctionEnded(event);
-    return this.persistAndDispatch(tx, event.eventId, drafts);
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
   }
 
   /**
@@ -53,18 +69,24 @@ export class NotificationConsumer {
     event: IntegrationEvent,
   ): Promise<(() => void) | void> {
     const drafts = buildNotificationsFromPaymentSucceeded(event);
-    return this.persistAndDispatch(tx, event.eventId, drafts);
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
   }
 
   /**
    * Ghi các thông báo vào DB trong transaction tx:
    * - INSERT ... ON CONFLICT ("sourceEventId","userId","type") DO NOTHING RETURNING ...
-   * - Chỉ những bản ghi thực sự được insert mới được phát socket.
+   * - Chỉ những bản ghi thực sự được insert mới được phát socket và gửi email hậu commit.
    * - Trả về callback thực thi sau khi transaction commit thành công.
    */
   private async persistAndDispatch(
     tx: Transaction,
     sourceEventId: string,
+    correlationId: string,
     drafts: NotificationDraft[],
   ): Promise<(() => void) | void> {
     if (!drafts.length) {
@@ -109,7 +131,68 @@ export class NotificationConsumer {
           );
         }
       }
+
+      void this.dispatchEmails(inserted, correlationId);
     };
+  }
+
+  private async dispatchEmails(
+    records: NotificationRecord[],
+    correlationId: string,
+  ): Promise<void> {
+    try {
+      if (!this.emailService.isEnabled()) {
+        return;
+      }
+
+      const eligible = records.filter((record) =>
+        this.emailService.shouldSendForType(record.type),
+      );
+      if (!eligible.length) {
+        return;
+      }
+
+      const uniqueUserIds = [...new Set(eligible.map((record) => record.userId))];
+      const contacts = new Map<
+        string,
+        { email: string; name: string; isActive: boolean }
+      >();
+
+      for (const userId of uniqueUserIds) {
+        try {
+          const contact = await this.internalHttp.userContact(
+            userId,
+            correlationId,
+          );
+          contacts.set(userId, contact);
+        } catch (error) {
+          this.logger.warn(
+            `Failed to load user contact ${userId} for email notification: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+
+      for (const record of eligible) {
+        const contact = contacts.get(record.userId);
+        if (!contact || !contact.isActive) {
+          continue;
+        }
+        try {
+          await this.emailService.sendNotificationEmail(
+            { email: contact.email, name: contact.name },
+            toNotificationResponse(record),
+          );
+        } catch (error) {
+          this.logger.warn(
+            `Failed to send email notification (${record.type}) to user ${record.userId}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Unexpected error in post-commit email dispatch: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }
 
