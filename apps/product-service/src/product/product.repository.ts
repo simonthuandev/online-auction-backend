@@ -152,8 +152,37 @@ export class ProductRepository {
     pageSize: number,
     filter: ProductListFilter,
   ): Promise<{ items: ProductRecord[]; total: number }> {
-    const where: Prisma.ProductWhereInput = {
-      status: filter.status ?? { not: 'DRAFT' },
+    return this.listWhere(
+      {
+        status: filter.status ?? { not: 'DRAFT' },
+        ...this.buildCommonFilter(filter),
+      },
+      page,
+      pageSize,
+    );
+  }
+
+  async listBySeller(
+    sellerId: string,
+    page: number,
+    pageSize: number,
+    filter: ProductListFilter,
+  ): Promise<{ items: ProductRecord[]; total: number }> {
+    return this.listWhere(
+      {
+        sellerId,
+        ...(filter.status !== undefined ? { status: filter.status } : {}),
+        ...this.buildCommonFilter(filter),
+      },
+      page,
+      pageSize,
+    );
+  }
+
+  private buildCommonFilter(
+    filter: ProductListFilter,
+  ): Prisma.ProductWhereInput {
+    return {
       ...(filter.categoryId !== undefined
         ? { categoryId: filter.categoryId }
         : {}),
@@ -171,7 +200,13 @@ export class ProductRepository {
           }
         : {}),
     };
+  }
 
+  private async listWhere(
+    where: Prisma.ProductWhereInput,
+    page: number,
+    pageSize: number,
+  ): Promise<{ items: ProductRecord[]; total: number }> {
     const [items, total] = await Promise.all([
       this.prisma.product.findMany({
         where,

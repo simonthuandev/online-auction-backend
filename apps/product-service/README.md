@@ -30,6 +30,7 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/product.json). Dev cung cấp 
 | `PATCH /api/categories/{id}`                      | `product_patch__api_categories_id`                      | bearer ADMIN  | implemented |
 | `DELETE /api/categories/{id}`                     | `product_delete__api_categories_id`                     | bearer ADMIN  | implemented |
 | `GET /api/products`                               | `product_get__api_products`                             | public        | implemented |
+| `GET /api/seller/products`                        | `product_get__api_seller_products`                      | bearer SELLER | implemented |
 | `POST /api/products`                              | `product_post__api_products`                            | bearer SELLER | implemented |
 | `GET /api/products/{id}`                          | `product_get__api_products_id`                          | public        | implemented |
 | `PATCH /api/products/{id}`                        | `product_patch__api_products_id`                        | bearer SELLER | implemented |
@@ -62,7 +63,8 @@ Category CRUD nằm trong `src/category`: danh sách công khai, phân trang ổ
 - Chỉ product `DRAFT` và `READY` được PATCH/DELETE; `RESERVED`, `IN_AUCTION` và `SOLD` nhận `409`. PATCH chỉ chuyển `DRAFT` ↔ `READY`; trạng thái reservation chỉ do luồng reservation/event thay đổi.
 - Tạo product mặc định `DRAFT`/`NEW`; POST chỉ chấp nhận `DRAFT`. Chuyển sang `READY` cần ít nhất một ảnh và đúng một ảnh primary. Nhiều hơn một ảnh primary luôn nhận `400`.
 - PATCH `images` thay thế toàn bộ danh sách ảnh trong transaction; không gửi `images` thì giữ nguyên. Product cùng ảnh được tạo atomically.
-- List hỗ trợ `categoryId`, `status`, `search` (không phân biệt hoa thường trên title/description), `page` và `pageSize`; list luôn ẩn `DRAFT`, kể cả khi `status=DRAFT`. Detail trả mọi trạng thái.
+- List công khai (`GET /api/products`) hỗ trợ `categoryId`, `status`, `search` (không phân biệt hoa thường trên title/description), `page` và `pageSize`; luôn ẩn `DRAFT`, kể cả khi `status=DRAFT`. Detail trả mọi trạng thái.
+- List của Seller (`GET /api/seller/products`) yêu cầu Bearer `SELLER`, lọc theo `sellerId = request.principal.sub`, trả đủ mọi trạng thái **bao gồm `DRAFT`** (`DRAFT`, `READY`, `RESERVED`, `IN_AUCTION`, `SOLD`), hỗ trợ `categoryId`, `status`, `search`, `page` và `pageSize`, và vẫn tuyệt đối không trả các trường reservation/version nội bộ.
 - Response có `category` và `images`; tuyệt đối không trả `reservedAuctionId`, `reservationSnapshot` hoặc `lastAuctionVersion`.
 
 Ví dụ tạo product:

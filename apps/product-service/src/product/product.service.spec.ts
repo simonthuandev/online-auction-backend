@@ -26,6 +26,7 @@ describe('ProductService', () => {
     delete: vi.fn(),
     findById: vi.fn(),
     list: vi.fn(),
+    listBySeller: vi.fn(),
   };
   const service = new ProductService(products as unknown as ProductRepository);
   const category = {
@@ -63,6 +64,7 @@ describe('ProductService', () => {
     products.delete.mockResolvedValue(product);
     products.findById.mockResolvedValue(product);
     products.list.mockResolvedValue({ items: [product], total: 1 });
+    products.listBySeller.mockResolvedValue({ items: [product], total: 1 });
   });
 
   it('creates a DRAFT/NEW product using the authenticated seller identity', async () => {
@@ -300,5 +302,71 @@ describe('ProductService', () => {
       title: 'Updated Camera',
       description: 'Mint',
     });
+  });
+
+  it('lists seller products including DRAFT and omits internal reservation fields', async () => {
+    const response = await service.listBySeller('seller-a', 1, 20, {
+      status: 'DRAFT',
+    });
+
+    expect(products.listBySeller).toHaveBeenCalledWith('seller-a', 1, 20, {
+      categoryId: undefined,
+      search: undefined,
+      status: 'DRAFT',
+    });
+    expect(response.total).toBe(1);
+    expect(response.items).toHaveLength(1);
+    expect(response.items[0]).toMatchObject({
+      id: 'product-id',
+      sellerId: 'seller-a',
+      status: 'DRAFT',
+      category,
+    });
+    expect(response.items[0]).not.toHaveProperty('reservedAuctionId');
+    expect(response.items[0]).not.toHaveProperty('reservationSnapshot');
+    expect(response.items[0]).not.toHaveProperty('lastAuctionVersion');
+  });
+
+  it.each(['DRAFT', 'READY', 'RESERVED', 'IN_AUCTION', 'SOLD'] as const)(
+    'allows filtering seller products by status %s',
+    async (status) => {
+      const validCategoryId = '11111111-1111-4111-8111-111111111111';
+      await service.listBySeller('seller-a', 2, 10, {
+        categoryId: ` ${validCategoryId} `,
+        status,
+        search: '  Film  ',
+      });
+
+      expect(products.listBySeller).toHaveBeenCalledWith('seller-a', 2, 10, {
+        categoryId: validCategoryId,
+        status,
+        search: 'Film',
+      });
+    },
+  );
+
+  it('ignores blank filters and validates sellerId, categoryId, and status on listBySeller', async () => {
+    await service.listBySeller('seller-a', 1, 20, {
+      status: ' ',
+      categoryId: '   ',
+      search: '  ',
+    });
+    expect(products.listBySeller).toHaveBeenCalledWith('seller-a', 1, 20, {
+      categoryId: undefined,
+      search: undefined,
+    });
+
+    await expect(
+      service.listBySeller(undefined, 1, 20, {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.listBySeller('', 1, 20, {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.listBySeller('seller-a', 1, 20, { categoryId: 'not-a-uuid' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.listBySeller('seller-a', 1, 20, { status: 'INVALID' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
