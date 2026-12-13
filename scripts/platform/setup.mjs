@@ -39,8 +39,15 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     NODE_ENV: 'development',
     SEED_PASSWORD: randomBytes(16).toString('hex'),
   };
+  const optionalEmptyKeys = [
+    'VNPAY_TMN_CODE',
+    'VNPAY_HASH_SECRET',
+    'VNPAY_PAY_URL',
+    'VNPAY_RETURN_URL',
+  ];
   const merged = { ...defaults, ...entries };
   for (const [k, v] of Object.entries(defaults)) if (!merged[k]) merged[k] = v;
+  for (const k of optionalEmptyKeys) if (!(k in merged)) merged[k] = '';
   for (const [i, s] of [
     'auth',
     'product',
@@ -83,7 +90,7 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     ) + '\n',
   );
   const added = Object.entries(merged).filter(
-    ([k]) => !(k in entries) || !entries[k],
+    ([k]) => !(k in entries) || (!entries[k] && !optionalEmptyKeys.includes(k)),
   );
   if (!existsSync(envFile))
     writeFileSync(

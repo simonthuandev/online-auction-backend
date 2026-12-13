@@ -28,8 +28,8 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/payment.json). Dev cung cấp 
 | `POST /api/payments` | `payment_post__api_payments` | bearer USER,SELLER | implemented |
 | `POST /api/payments/{id}/cod/confirm` | `payment_post__api_payments_id_cod_confirm` | bearer ADMIN | implemented |
 | `GET /api/payments/order/{orderId}` | `payment_get__api_payments_order_orderId` | bearer  | implemented |
-| `GET /api/payments/vnpay/ipn` | `payment_get__api_payments_vnpay_ipn` | public  | planned |
-| `GET /api/payments/vnpay/return` | `payment_get__api_payments_vnpay_return` | public  | planned |
+| `GET /api/payments/vnpay/ipn` | `payment_get__api_payments_vnpay_ipn` | public  | implemented |
+| `GET /api/payments/vnpay/return` | `payment_get__api_payments_vnpay_return` | public  | implemented |
 
 > **Lưu ý nghiệp vụ**: Gọi lại `POST /api/payments` sau khi Order đã chuyển sang trạng thái `PAID` có thể nhận về mã phản hồi `409 Conflict`.
 
@@ -78,6 +78,38 @@ Chỉ có `COD` (tiền mặt khi nhận hàng) và `VNPAY`; đây là giá tr�
 - COD: tạo payment/attempt đang chờ; không tự đánh dấu SUCCESS khi buyer chọn phương thức. Luồng xác nhận thu tiền COD được thực hiện qua `POST /api/payments/{id}/cod/confirm` (chỉ dành cho `ADMIN`). Sau khi xác nhận hợp lệ, cập nhật trạng thái `SUCCESS` và enqueue `payment.succeeded` cùng local transaction; `transactionId` dùng mã biên nhận nội bộ (`COD-${attempt.providerReference}`).
 - VNPay: xác minh checksum/ref/amount ở IPN trước khi ghi nhận thành công. Return URL chỉ phục vụ hiển thị; không tin trạng thái do client gửi.
 
+### Thanh toán VNPay Sandbox & IPN/Return (`[PAY-04]`)
+
+- **Cấu hình môi trường (`payment-service`):**
+  - `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_PAY_URL` (Sandbox: `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html`), `VNPAY_RETURN_URL` (ví dụ `http://localhost:8080/api/payments/vnpay/return`).
+  - Mặc định để rỗng trong `.env.example`/`setup.mjs`; khi thiếu bất kỳ biến nào, `POST /api/payments` với `paymentMethod: "VNPAY"` trả `501 FEATURE_NOT_IMPLEMENTED` **trước khi** tạo attempt trong DB.
+- **Sinh URL thanh toán (`POST /api/payments` với `paymentMethod: "VNPAY"`):**
+  - `vnp_Amount` = `amount * 100` (tính bằng `BigInt`), `vnp_TxnRef` = `attempt.providerReference`, `vnp_CreateDate` / `vnp_ExpireDate` theo múi giờ **GMT+7** (`YYYYMMDDHHmmss`), sắp xếp khóa `vnp_*` theo thứ tự ASCII, encode space thành `+`, ký `HMAC-SHA512` bằng `VNPAY_HASH_SECRET`.
+- **Server-to-server IPN (`GET /api/payments/vnpay/ipn`):**
+  - Nguồn xác nhận duy nhất, **luôn trả HTTP `200`** theo chuẩn `{ "RspCode", "Message" }`:
+    - `00`: Xác nhận thành công (hoặc ghi nhận thất bại `vnp_ResponseCode !== '00'` → attempt `FAILED`, Payment giữ `PENDING` để thử lại).
+    - `01`: Không tìm thấy attempt theo `vnp_TxnRef`.
+    - `02`: Attempt đã được xác nhận trước đó (idempotent), hoặc Payment đã `SUCCESS` từ attempt khác (ghi nhận attempt kèm `manualRefundRequired: true`, **không** phát event thứ hai).
+    - `04`: `vnp_Amount` không khớp `Payment.amount * 100`.
+    - `97`: Chữ ký `vnp_SecureHash` không hợp lệ (so sánh constant-time `timingSafeEqual`).
+    - `99`: Thiếu cấu hình, sai tham số hoặc lỗi hệ thống không mong muốn.
+  - Khi thành công (`00`): hỗ trợ cả callback trễ sau khi attempt bị đánh dấu `EXPIRED`; chuyển đổi `vnp_PayDate` (GMT+7) sang UTC, cập nhật `PaymentAttempt` & `Payment` → `SUCCESS` và `enqueueEvent('payment.succeeded')` trong cùng transaction.
+- **Return URL (`GET /api/payments/vnpay/return`):**
+  - Chỉ xác minh chữ ký `vnp_SecureHash` bằng `timingSafeEqual` để FE/Mobile hiển thị kết quả (`00` / `97` / mã lỗi VNPay); **tuyệt đối không** ghi/sửa database.
+
+```http
+GET /api/payments/vnpay/ipn?vnp_Amount=15000000&vnp_PayDate=20261112170500&vnp_ResponseCode=00&vnp_TmnCode=SANDBOX01&vnp_TransactionNo=14009988&vnp_TransactionStatus=00&vnp_TxnRef=a1b2c3d4e5f6&vnp_SecureHash=<hmac_sha512_hex> HTTP/1.1
+Host: localhost:8080
+```
+
+Response 200:
+```json
+{
+  "RspCode": "00",
+  "Message": "Confirm Success"
+}
+```
+
 ### Xác nhận thanh toán COD (`POST /api/payments/{id}/cod/confirm`)
 
 - **Quyền hạn**: Endpoint bảo vệ bằng Bearer token, chỉ cho phép role `ADMIN`. Người dùng không có quyền ADMIN sẽ bị trả `403 Forbidden`.
@@ -98,7 +130,7 @@ Migration mới `20261026000000_payment_method_cod` đổi nhãn enum cũ `MOCK_
 
 - [x] Lấy amount/buyer từ Order, không tin amount client.
 - [x] Triển khai COD với xác nhận thu tiền có quyền phù hợp (ADMIN).
-- [ ] Provider VNPay với IPN xác minh checksum/ref/amount.
+- [x] Provider VNPay với IPN xác minh checksum/ref/amount.
 - [x] Bảo vệ một pending attempt, success không bị kết quả đến muộn ghi đè.
 - [x] Test request hợp lệ/sai quyền/không tồn tại/conflict và response đúng contract.
 - [x] Test rollback, retry và event trùng nếu có consumer/producer.

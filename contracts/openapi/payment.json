@@ -512,7 +512,7 @@
         "x-backend-path": "/payments/vnpay/ipn",
         "x-auth": "public",
         "x-roles": [],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "responses": {
           "200": {
             "description": "Success",
@@ -607,7 +607,7 @@
         "x-backend-path": "/payments/vnpay/return",
         "x-auth": "public",
         "x-roles": [],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "responses": {
           "200": {
             "description": "Success",

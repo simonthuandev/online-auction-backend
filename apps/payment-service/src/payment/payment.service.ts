@@ -4,6 +4,8 @@ import {
     NotFoundException,
     ConflictException,
     ForbiddenException,
+    HttpException,
+    HttpStatus,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
@@ -49,6 +51,7 @@ interface PaymentAttemptRow {
     providerReference: string;
     status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
     expiresAt: string | Date;
+    createdAt?: string | Date;
 }
 
 @Injectable()
@@ -68,6 +71,7 @@ export class PaymentService {
         idempotencyKey: string,
         principal: Principal,
         correlationId: string,
+        ipAddr?: string,
     ): Promise<PaymentResponse> {
         const { orderId, paymentMethod } = body;
 
@@ -91,12 +95,11 @@ export class PaymentService {
         }
 
         // 2. Kiểm tra cấu hình VNPAY TRƯỚC KHI tạo attempt vào DB
-        if (paymentMethod === 'VNPAY') {
-            this.vnpayGateway.buildPaymentUrl({
-                id: 'pre-check',
-                amount: orderContext.amount,
-                providerReference: 'pre-check',
-            });
+        if (paymentMethod === 'VNPAY' && !this.vnpayGateway.isConfigured()) {
+            throw new HttpException(
+                'FEATURE_NOT_IMPLEMENTED',
+                HttpStatus.NOT_IMPLEMENTED,
+            );
         }
 
         // 3. Thực hiện trong withIdempotency
@@ -118,9 +121,9 @@ export class PaymentService {
                     orderContext.currency,
                 );
 
-                // Khóa dòng Payment và đọc UTC clock từ PostgreSQL
+                // Khóa dòng Payment và đọc UTC clock từ PostgreSQL (dạng ISO-Z tránh lệch timezone trên pg driver)
                 const payments = await tx.query<PaymentRow>(
-                    'SELECT id, "orderId", "userId", amount::text, currency, status, timezone(\'UTC\', now()) AS "dbNow" FROM "Payment" WHERE "orderId" = $1 FOR UPDATE',
+                    'SELECT id, "orderId", "userId", amount::text, currency, status, to_char(timezone(\'UTC\', now()), \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS "dbNow" FROM "Payment" WHERE "orderId" = $1 FOR UPDATE',
                     orderId,
                 );
 
@@ -138,7 +141,7 @@ export class PaymentService {
 
                 // Tìm attempt đang PENDING của Payment này
                 const attempts = await tx.query<PaymentAttemptRow>(
-                    'SELECT id, "paymentId", "paymentMethod", "providerReference", status, "expiresAt" FROM "PaymentAttempt" WHERE "paymentId" = $1 AND status = \'PENDING\' FOR UPDATE',
+                    'SELECT id, "paymentId", "paymentMethod", "providerReference", status, to_char("expiresAt", \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS "expiresAt", to_char("createdAt", \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS "createdAt" FROM "PaymentAttempt" WHERE "paymentId" = $1 AND status = \'PENDING\' FOR UPDATE',
                     payment.id,
                 );
 
@@ -188,6 +191,7 @@ export class PaymentService {
                         providerReference,
                         status: 'PENDING',
                         expiresAt,
+                        createdAt: dbNow,
                     };
                 }
 
@@ -196,8 +200,14 @@ export class PaymentService {
                 if (paymentMethod === 'VNPAY') {
                     paymentUrl = this.vnpayGateway.buildPaymentUrl({
                         id: activeAttempt.id,
+                        orderId: payment.orderId,
                         amount: String(payment.amount).split('.')[0],
                         providerReference: activeAttempt.providerReference,
+                        createdAt: activeAttempt.createdAt
+                            ? new Date(activeAttempt.createdAt)
+                            : dbNow,
+                        expiresAt: new Date(activeAttempt.expiresAt),
+                        ipAddr,
                     });
                 }
 
@@ -219,7 +229,11 @@ export class PaymentService {
     /**
      * Lấy thông tin thanh toán theo orderId
      */
-    async getPaymentByOrderId(orderId: string, principal: Principal): Promise<PaymentResponse> {
+    async getPaymentByOrderId(
+        orderId: string,
+        principal: Principal,
+        ipAddr?: string,
+    ): Promise<PaymentResponse> {
         const payment = await this.prisma.payment.findUnique({
             where: { orderId },
             include: {
@@ -244,7 +258,7 @@ export class PaymentService {
         let pendingAttempt = payment.attempts[0];
         if (pendingAttempt) {
             const dbTimeRows = await this.db.query<{ dbNow: Date | string }>(
-                'SELECT timezone(\'UTC\', now()) AS "dbNow"',
+                'SELECT to_char(timezone(\'UTC\', now()), \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS "dbNow"',
             );
             const nowDate = dbTimeRows?.[0]?.dbNow
                 ? new Date(dbTimeRows[0].dbNow)
@@ -270,8 +284,12 @@ export class PaymentService {
         ) {
             paymentUrl = this.vnpayGateway.buildPaymentUrl({
                 id: pendingAttempt.id,
+                orderId: payment.orderId,
                 amount: payment.amount.toFixed(0),
                 providerReference: pendingAttempt.providerReference,
+                createdAt: pendingAttempt.createdAt,
+                expiresAt: pendingAttempt.expiresAt,
+                ipAddr,
             });
         }
 

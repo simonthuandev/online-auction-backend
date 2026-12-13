@@ -14,6 +14,7 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -38,3 +39,25 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:all
+
+  integration-e2e:
+    name: Docker Stack & Golden E2E
+    if: github.event_name == 'workflow_dispatch'
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run setup:dev
+      - run: npm run db:generate -- all
+      - run: docker compose up -d --build
+      - run: npm run db:seed
+      - run: npm run platform:check
+      - run: npm run platform:smoke
+      - run: npm run platform:e2e
+      - if: always()
+        run: docker compose down

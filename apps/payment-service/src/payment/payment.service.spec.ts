@@ -395,6 +395,61 @@ describe('PaymentService', () => {
             expect(expiredUpdated).toBe(true);
             expect(result.status).toBe('PENDING');
         });
+
+        it('creates VNPAY payment and returns signed paymentUrl when configured', async () => {
+            mockVnpayGateway.isConfigured.mockReturnValue(true);
+            mockVnpayGateway.buildPaymentUrl.mockReturnValue(
+                'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_SecureHash=sig',
+            );
+
+            mockDb.transaction = vi.fn(async (cb: any) => {
+                let capturedHash = '';
+                const mockTx = {
+                    execute: vi.fn(async (sql: string, ...args: any[]) => {
+                        if (sql.includes('IdempotencyRecord')) {
+                            capturedHash = args[4];
+                        }
+                    }),
+                    query: vi.fn(async (sql: string) => {
+                        if (sql.includes('IdempotencyRecord')) {
+                            return [{ requestHash: capturedHash, response: null, statusCode: null }];
+                        }
+                        if (sql.includes('FROM "Payment"') && !sql.includes('PaymentAttempt')) {
+                            return [{
+                                id: paymentId,
+                                orderId,
+                                userId: buyerId,
+                                amount: '200000',
+                                currency: 'VND',
+                                status: 'PENDING',
+                                dbNow: new Date('2026-11-11T10:00:00.000Z'),
+                            }];
+                        }
+                        return [];
+                    }),
+                };
+                return cb(mockTx);
+            });
+
+            const result = await service.createPayment(
+                { orderId, paymentMethod: 'VNPAY' },
+                'vnpay-idem-key',
+                { sub: buyerId, role: 'USER' } as any,
+                'corr-vnpay',
+                '203.0.113.10',
+            );
+
+            expect(result.paymentUrl).toBe(
+                'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_SecureHash=sig',
+            );
+            expect(mockVnpayGateway.buildPaymentUrl).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    orderId,
+                    amount: '200000',
+                    ipAddr: '203.0.113.10',
+                }),
+            );
+        });
     });
 
     describe('getPaymentByOrderId', () => {

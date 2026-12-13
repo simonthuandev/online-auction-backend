@@ -63,6 +63,12 @@ export class ProductService {
     if (input.status !== undefined && input.status !== 'DRAFT')
       throw new BadRequestException('Products must be created as DRAFT');
 
+    const title = input.title.trim();
+    const description = input.description.trim();
+    if (!title) throw new BadRequestException('Product title must not be empty');
+    if (!description)
+      throw new BadRequestException('Product description must not be empty');
+
     const images = input.images ?? [];
     assertImagePrimaries(images);
 
@@ -72,8 +78,8 @@ export class ProductService {
       const product = await this.products.create(tx, {
         sellerId,
         categoryId: input.categoryId,
-        title: input.title,
-        description: input.description,
+        title,
+        description,
         condition: input.condition ?? 'NEW',
         images,
       });
@@ -129,6 +135,29 @@ export class ProductService {
   ) {
     if (!sellerId) throw new ForbiddenException('Seller identity is required');
 
+    const hasAnyField =
+      input.categoryId !== undefined ||
+      input.title !== undefined ||
+      input.description !== undefined ||
+      input.condition !== undefined ||
+      input.status !== undefined ||
+      input.images !== undefined;
+    if (!hasAnyField) {
+      throw new BadRequestException('At least one field must be provided');
+    }
+
+    const trimmedTitle =
+      input.title !== undefined ? input.title.trim() : undefined;
+    if (trimmedTitle !== undefined && !trimmedTitle) {
+      throw new BadRequestException('Product title must not be empty');
+    }
+
+    const trimmedDescription =
+      input.description !== undefined ? input.description.trim() : undefined;
+    if (trimmedDescription !== undefined && !trimmedDescription) {
+      throw new BadRequestException('Product description must not be empty');
+    }
+
     return this.products.transaction(async (tx) => {
       if (!(await this.products.lockProduct(tx, id)))
         throw new NotFoundException('Product not found');
@@ -149,8 +178,9 @@ export class ProductService {
 
       const data: ProductWriteData = {};
       if (input.categoryId !== undefined) data.categoryId = input.categoryId;
-      if (input.title !== undefined) data.title = input.title;
-      if (input.description !== undefined) data.description = input.description;
+      if (trimmedTitle !== undefined) data.title = trimmedTitle;
+      if (trimmedDescription !== undefined)
+        data.description = trimmedDescription;
       if (input.condition !== undefined) data.condition = input.condition;
       if (input.status !== undefined) data.status = input.status;
 
