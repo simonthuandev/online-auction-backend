@@ -6,6 +6,11 @@ import {
 } from '@nestjs/common';
 import { HttpHandlers, EventHandlers, type AuthRequest } from '@app/common';
 import { UsersService } from './users/users.service.js';
+import { AuthService } from './auth/auth.service.js';
+import {
+  GoogleOAuthService,
+  type GoogleAuthInput,
+} from './auth/google-oauth.service.js';
 
 /** Register service-owned business handlers here; infrastructure is already wired. */
 @Injectable()
@@ -14,9 +19,34 @@ export class ServiceHandlers implements OnModuleInit {
     private readonly http: HttpHandlers,
     private readonly events: EventHandlers,
     private readonly users: UsersService,
+    private readonly auth: AuthService,
+    private readonly googleOAuth: GoogleOAuthService,
   ) {}
 
   onModuleInit() {
+    this.http.register(
+      'auth_get__api_auth_google_url',
+      async (request: AuthRequest) => {
+        const redirectUri =
+          typeof request.query.redirectUri === 'string'
+            ? request.query.redirectUri
+            : undefined;
+        const state =
+          typeof request.query.state === 'string'
+            ? request.query.state
+            : undefined;
+        return this.googleOAuth.getAuthorizeUrl(redirectUri, state);
+      },
+    );
+
+    this.http.register(
+      'auth_post__api_auth_google',
+      async (request: AuthRequest) => {
+        const body = (request.body || {}) as GoogleAuthInput;
+        return this.auth.loginWithGoogle(body);
+      },
+    );
+
     this.http.register('auth_get__api_auth_me', async (request: AuthRequest) => {
       const userId = request.principal?.sub;
       if (!userId) {

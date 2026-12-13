@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   BadRequestException,
+  ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -8,6 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
+import type { GoogleOAuthService } from './google-oauth.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { User, RefreshToken, Prisma } from '@prisma/client/auth/index.js';
 
@@ -34,6 +36,7 @@ describe('AuthService & AuthController (Unit Tests)', () => {
     user: {
       findUnique: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
     };
     refreshToken: {
       findUnique: ReturnType<typeof vi.fn>;
@@ -43,6 +46,11 @@ describe('AuthService & AuthController (Unit Tests)', () => {
     };
     $transaction: ReturnType<typeof vi.fn>;
     $queryRaw: ReturnType<typeof vi.fn>;
+  };
+
+  let mockGoogleOAuth: {
+    authenticate: ReturnType<typeof vi.fn>;
+    getAuthorizeUrl: ReturnType<typeof vi.fn>;
   };
 
   const sampleUser: User = {
@@ -115,6 +123,7 @@ describe('AuthService & AuthController (Unit Tests)', () => {
       user: {
         findUnique: vi.fn(),
         create: vi.fn(),
+        update: vi.fn(),
       },
       refreshToken: {
         findUnique: vi.fn(),
@@ -133,7 +142,15 @@ describe('AuthService & AuthController (Unit Tests)', () => {
       $queryRaw: vi.fn().mockResolvedValue([]),
     };
 
-    authService = new AuthService(mockPrisma as unknown as PrismaService);
+    mockGoogleOAuth = {
+      authenticate: vi.fn(),
+      getAuthorizeUrl: vi.fn(),
+    };
+
+    authService = new AuthService(
+      mockPrisma as unknown as PrismaService,
+      mockGoogleOAuth as unknown as GoogleOAuthService,
+    );
     authController = new AuthController(authService);
   });
 
@@ -272,6 +289,65 @@ describe('AuthService & AuthController (Unit Tests)', () => {
       });
       expect((result as Record<string, unknown>).password).toBeUndefined();
     });
+
+    it('throws ConflictException prompting Google sign-in if email belongs to a Google-only user', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...sampleUser,
+        provider: 'GOOGLE',
+        password: null,
+        googleId: 'google-sub-1',
+      });
+
+      await expect(
+        authService.register({
+          email: sampleUser.email,
+          password: 'Password123!',
+          name: 'Bidder One',
+        }),
+      ).rejects.toThrow(
+        new ConflictException(
+          'Account already exists with Google. Please sign in with Google.',
+        ),
+      );
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('throws ConflictException if email already belongs to a local user', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(sampleUser);
+
+      await expect(
+        authService.register({
+          email: sampleUser.email,
+          password: 'Password123!',
+          name: 'Bidder One',
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('handles P2002 race condition for Google-only user with Google prompt', async () => {
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          ...sampleUser,
+          provider: 'GOOGLE',
+          password: null,
+          googleId: 'google-sub-race',
+        });
+      mockPrisma.user.create.mockRejectedValue({ code: 'P2002' });
+
+      await expect(
+        authService.register({
+          email: sampleUser.email,
+          password: 'Password123!',
+          name: 'Bidder One',
+        }),
+      ).rejects.toThrow(
+        new ConflictException(
+          'Account already exists with Google. Please sign in with Google.',
+        ),
+      );
+    });
   });
 
   describe('login', () => {
@@ -289,6 +365,7 @@ describe('AuthService & AuthController (Unit Tests)', () => {
     it('throws UnauthorizedException if user has null password (OAuth-only user)', async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         ...sampleUser,
+        provider: 'GOOGLE',
         password: null,
       });
 
@@ -297,7 +374,11 @@ describe('AuthService & AuthController (Unit Tests)', () => {
           email: sampleUser.email,
           password: 'Password123!',
         }),
-      ).rejects.toThrow(UnauthorizedException);
+      ).rejects.toThrow(
+        new UnauthorizedException(
+          'This account uses Google Sign-In. Please continue with Google.',
+        ),
+      );
     });
 
     it('throws UnauthorizedException if user isActive is false', async () => {
@@ -598,6 +679,195 @@ describe('AuthService & AuthController (Unit Tests)', () => {
 
       expect(logoutSpy).toHaveBeenCalledWith('rt-token');
       expect(result).toEqual({ revoked: true });
+    });
+  });
+
+  describe('loginWithGoogle', () => {
+    const googleProfile = {
+      googleId: 'google-sub-999',
+      email: 'google.bidder@example.com',
+      name: 'Google Bidder',
+      avatarUrl: 'https://lh3.googleusercontent.com/avatar.png',
+    };
+
+    it('does not start a database transaction when Google authentication fails', async () => {
+      mockGoogleOAuth.authenticate.mockRejectedValue(
+        new UnauthorizedException('Invalid Google ID token'),
+      );
+
+      await expect(
+        authService.loginWithGoogle({ idToken: 'bad-token' }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('creates a new GOOGLE user when neither googleId nor email exists', async () => {
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      const createdUser: User = {
+        ...sampleUser,
+        id: '10000000-0000-4000-8000-000000000099',
+        email: googleProfile.email,
+        name: googleProfile.name,
+        avatarUrl: googleProfile.avatarUrl,
+        password: null,
+        provider: 'GOOGLE',
+        googleId: googleProfile.googleId,
+        role: 'USER',
+        isEmailVerified: true,
+      };
+      mockPrisma.user.create.mockResolvedValue(createdUser);
+      mockPrisma.refreshToken.create.mockResolvedValue({} as RefreshToken);
+
+      const result = await authService.loginWithGoogle({ idToken: 'valid-id-token' });
+
+      expect(mockPrisma.user.create).toHaveBeenCalledWith({
+        data: {
+          email: googleProfile.email,
+          name: googleProfile.name,
+          avatarUrl: googleProfile.avatarUrl,
+          password: null,
+          provider: 'GOOGLE',
+          googleId: googleProfile.googleId,
+          role: 'USER',
+          isEmailVerified: true,
+          isActive: true,
+        },
+      });
+      expect(result).toHaveProperty('accessToken');
+      expect(result).toHaveProperty('refreshToken');
+    });
+
+    it('logs in returning user found by googleId without updating user record', async () => {
+      const existingGoogleUser: User = {
+        ...sampleUser,
+        password: null,
+        provider: 'GOOGLE',
+        googleId: googleProfile.googleId,
+      };
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique.mockResolvedValueOnce(existingGoogleUser);
+      mockPrisma.refreshToken.create.mockResolvedValue({} as RefreshToken);
+
+      const result = await authService.loginWithGoogle({ code: 'auth-code' });
+
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+      expect(result).toHaveProperty('accessToken');
+      expect(result).toHaveProperty('refreshToken');
+    });
+
+    it('links googleId to existing LOCAL user while preserving password, role, and existing avatarUrl', async () => {
+      const existingLocalSeller: User = {
+        ...sampleUser,
+        email: googleProfile.email,
+        role: 'SELLER',
+        provider: 'LOCAL',
+        password: '$2a$10$existingLocalPasswordHash',
+        googleId: null,
+        avatarUrl: 'https://cdn.example.com/custom-avatar.png',
+        isEmailVerified: false,
+      };
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existingLocalSeller);
+      mockPrisma.user.update.mockResolvedValue({
+        ...existingLocalSeller,
+        googleId: googleProfile.googleId,
+        isEmailVerified: true,
+      });
+      mockPrisma.refreshToken.create.mockResolvedValue({} as RefreshToken);
+
+      const result = await authService.loginWithGoogle({ idToken: 'valid-id-token' });
+
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: existingLocalSeller.id },
+        data: {
+          googleId: googleProfile.googleId,
+          isEmailVerified: true,
+        },
+      });
+      const accessPayload = jwtService.decode(result.accessToken) as Record<
+        string,
+        unknown
+      >;
+      expect(accessPayload.sub).toBe(existingLocalSeller.id);
+      expect(accessPayload.role).toBe('SELLER');
+    });
+
+    it('fills avatarUrl when linking googleId to a LOCAL user without an existing avatar', async () => {
+      const existingLocalNoAvatar: User = {
+        ...sampleUser,
+        email: googleProfile.email,
+        role: 'USER',
+        provider: 'LOCAL',
+        googleId: null,
+        avatarUrl: null,
+        isEmailVerified: false,
+      };
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existingLocalNoAvatar);
+      mockPrisma.user.update.mockResolvedValue({
+        ...existingLocalNoAvatar,
+        googleId: googleProfile.googleId,
+        avatarUrl: googleProfile.avatarUrl,
+        isEmailVerified: true,
+      });
+      mockPrisma.refreshToken.create.mockResolvedValue({} as RefreshToken);
+
+      await authService.loginWithGoogle({ idToken: 'valid-id-token' });
+
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: existingLocalNoAvatar.id },
+        data: {
+          googleId: googleProfile.googleId,
+          isEmailVerified: true,
+          avatarUrl: googleProfile.avatarUrl,
+        },
+      });
+    });
+
+    it('throws UnauthorizedException if matched Google or Local user is inactive', async () => {
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        ...sampleUser,
+        googleId: googleProfile.googleId,
+        isActive: false,
+      });
+
+      await expect(
+        authService.loginWithGoogle({ idToken: 'valid-id-token' }),
+      ).rejects.toThrow(UnauthorizedException);
+
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          ...sampleUser,
+          email: googleProfile.email,
+          isActive: false,
+        });
+
+      await expect(
+        authService.loginWithGoogle({ idToken: 'valid-id-token' }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('throws ConflictException if email is already linked to a different googleId', async () => {
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          ...sampleUser,
+          email: googleProfile.email,
+          googleId: 'other-google-sub',
+        });
+
+      await expect(
+        authService.loginWithGoogle({ idToken: 'valid-id-token' }),
+      ).rejects.toThrow(ConflictException);
     });
   });
 });

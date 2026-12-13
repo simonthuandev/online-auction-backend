@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { randomUUID, createHash } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
+import { GoogleOAuthService } from './google-oauth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { loadEnv } from '../../../../scripts/platform/env.mjs';
 import { integrationEnabled } from '../../../../tests/support/pg-database.js';
@@ -16,6 +17,7 @@ const hash = (value: string) =>
 describe.skipIf(!integrationEnabled)('Auth Service Integration (PostgreSQL)', () => {
   let pool: pg.Pool;
   let prisma: PrismaService;
+  let googleOAuthService: GoogleOAuthService;
   let authService: AuthService;
   let jwtService: JwtService;
 
@@ -28,8 +30,13 @@ describe.skipIf(!integrationEnabled)('Auth Service Integration (PostgreSQL)', ()
     });
     prisma = new PrismaService();
     await prisma.$connect();
-    authService = new AuthService(prisma);
+    googleOAuthService = new GoogleOAuthService();
+    authService = new AuthService(prisma, googleOAuthService);
     jwtService = new JwtService();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -366,6 +373,151 @@ describe.skipIf(!integrationEnabled)('Auth Service Integration (PostgreSQL)', ()
       await expect(authService.refresh(token)).rejects.toThrow(
         UnauthorizedException,
       );
+    });
+  });
+
+  describe('Google OAuth Account Linking & Rules', () => {
+    it('links googleId to an existing LOCAL user, preserves password & role, and supports both login methods', async () => {
+      const localUser = await createTestUser({ role: 'SELLER' });
+      const googleId = `google-link-${randomUUID()}`;
+
+      vi.spyOn(googleOAuthService, 'authenticate').mockResolvedValue({
+        googleId,
+        email: localUser.email,
+        name: 'Google Display Name',
+        avatarUrl: 'https://lh3.googleusercontent.com/linked-avatar.png',
+      });
+
+      const googleTokens = await authService.loginWithGoogle({
+        idToken: 'mock-id-token',
+      });
+      const claims = jwtService.decode(googleTokens.accessToken) as {
+        sub: string;
+        role: string;
+      };
+      expect(claims.sub).toBe(localUser.id);
+      expect(claims.role).toBe('SELLER');
+
+      const { rows } = await pool.query<{
+        password: string | null;
+        role: string;
+        provider: string;
+        googleId: string | null;
+        isEmailVerified: boolean;
+        avatarUrl: string | null;
+      }>(
+        'SELECT password, role::text, provider::text, "googleId", "isEmailVerified", "avatarUrl" FROM "User" WHERE id = $1',
+        [localUser.id],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].password).toBeTruthy();
+      expect(rows[0].role).toBe('SELLER');
+      expect(rows[0].provider).toBe('LOCAL');
+      expect(rows[0].googleId).toBe(googleId);
+      expect(rows[0].isEmailVerified).toBe(true);
+      expect(rows[0].avatarUrl).toBe(
+        'https://lh3.googleusercontent.com/linked-avatar.png',
+      );
+
+      // Local password login continues to work seamlessly
+      const localTokens = await authService.login({
+        email: localUser.email,
+        password: localUser.password,
+      });
+      const localClaims = jwtService.decode(localTokens.accessToken) as {
+        sub: string;
+        role: string;
+      };
+      expect(localClaims.sub).toBe(localUser.id);
+      expect(localClaims.role).toBe('SELLER');
+    });
+
+    it('creates a GOOGLE-only user on first sign-in and blocks local register (409) & local login (401)', async () => {
+      const uniqueId = randomUUID();
+      const email = `google-only-${uniqueId.slice(0, 8)}-${Date.now()}@auction.test`;
+      const googleId = `google-only-${uniqueId}`;
+
+      vi.spyOn(googleOAuthService, 'authenticate').mockResolvedValue({
+        googleId,
+        email,
+        name: 'Google First User',
+        avatarUrl: null,
+      });
+
+      const firstTokens = await authService.loginWithGoogle({
+        code: 'mock-code',
+        redirectUri: 'http://localhost:3000/callback',
+      });
+      const claims = jwtService.decode(firstTokens.accessToken) as {
+        sub: string;
+        role: string;
+      };
+      createdUserIds.push(claims.sub);
+      expect(claims.role).toBe('USER');
+
+      const { rows } = await pool.query<{
+        password: string | null;
+        provider: string;
+        googleId: string | null;
+        isEmailVerified: boolean;
+      }>(
+        'SELECT password, provider::text, "googleId", "isEmailVerified" FROM "User" WHERE id = $1',
+        [claims.sub],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].password).toBeNull();
+      expect(rows[0].provider).toBe('GOOGLE');
+      expect(rows[0].googleId).toBe(googleId);
+      expect(rows[0].isEmailVerified).toBe(true);
+
+      await expect(
+        authService.register({
+          email,
+          password: 'Password123!',
+          name: 'Attempt Local Register',
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ConflictException && /google/i.test(err.message),
+      );
+
+      await expect(
+        authService.login({
+          email,
+          password: 'Password123!',
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof UnauthorizedException && /google/i.test(err.message),
+      );
+
+      // Returning Google login reuses same account and refresh token rotation works
+      const secondTokens = await authService.loginWithGoogle({
+        idToken: 'mock-id-token',
+      });
+      const secondClaims = jwtService.decode(secondTokens.accessToken) as {
+        sub: string;
+      };
+      expect(secondClaims.sub).toBe(claims.sub);
+
+      const refreshed = await authService.refresh(secondTokens.refreshToken);
+      expect(refreshed.accessToken).toBeTruthy();
+      expect(refreshed.refreshToken).not.toBe(secondTokens.refreshToken);
+    });
+
+    it('rejects loginWithGoogle when the user account is inactive', async () => {
+      const inactiveUser = await createTestUser({ isActive: false });
+
+      vi.spyOn(googleOAuthService, 'authenticate').mockResolvedValue({
+        googleId: `google-inactive-${randomUUID()}`,
+        email: inactiveUser.email,
+        name: 'Inactive User',
+        avatarUrl: null,
+      });
+
+      await expect(
+        authService.loginWithGoogle({ idToken: 'mock-id-token' }),
+      ).rejects.toThrow(UnauthorizedException);
     });
   });
 });

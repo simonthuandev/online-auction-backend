@@ -2,6 +2,7 @@ import {
   Injectable,
   UnauthorizedException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { readFileSync } from 'node:fs';
@@ -9,6 +10,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Prisma, type User } from '@prisma/client/auth/index.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  GoogleOAuthService,
+  type GoogleAuthInput,
+} from './google-oauth.service.js';
 const hash = (value: string) =>
   createHash('sha256').update(value).digest('hex');
 @Injectable()
@@ -18,17 +23,44 @@ export class AuthService {
     process.env.JWT_PRIVATE_KEY_PATH!,
     'utf8',
   );
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly googleOAuth: GoogleOAuthService,
+  ) {}
   async register(body: { email: string; password: string; name: string }) {
     if (Buffer.byteLength(body.password) > 72)
       throw new BadRequestException('Password must be at most 72 UTF-8 bytes');
-    const user = await this.db.user.create({
-      data: {
-        email: body.email.toLowerCase(),
-        password: await bcrypt.hash(body.password, 10),
-        name: body.name,
-      },
-    });
+    const email = body.email.toLowerCase();
+    const existing = await this.db.user.findUnique({ where: { email } });
+    if (existing) {
+      if (existing.provider === 'GOOGLE' && !existing.password) {
+        throw new ConflictException(
+          'Account already exists with Google. Please sign in with Google.',
+        );
+      }
+      throw new ConflictException('Email is already registered');
+    }
+    let user: User;
+    try {
+      user = await this.db.user.create({
+        data: {
+          email,
+          password: await bcrypt.hash(body.password, 10),
+          name: body.name,
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        const raced = await this.db.user.findUnique({ where: { email } });
+        if (raced && raced.provider === 'GOOGLE' && !raced.password) {
+          throw new ConflictException(
+            'Account already exists with Google. Please sign in with Google.',
+          );
+        }
+        throw new ConflictException('Email is already registered');
+      }
+      throw error;
+    }
     return {
       id: user.id,
       email: user.email,
@@ -42,13 +74,75 @@ export class AuthService {
     const user = await this.db.user.findUnique({
       where: { email: body.email.toLowerCase() },
     });
-    if (
-      !user?.password ||
-      !user.isActive ||
-      !(await bcrypt.compare(body.password, user.password))
-    )
+    if (!user || !user.isActive) {
       throw new UnauthorizedException('Invalid credentials');
+    }
+    if (!user.password) {
+      if (user.provider === 'GOOGLE') {
+        throw new UnauthorizedException(
+          'This account uses Google Sign-In. Please continue with Google.',
+        );
+      }
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    if (!(await bcrypt.compare(body.password, user.password))) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
     return this.db.$transaction((tx) => this.issue(tx, user, randomUUID()));
+  }
+  async loginWithGoogle(input: GoogleAuthInput) {
+    const profile = await this.googleOAuth.authenticate(input);
+    return this.db.$transaction(async (tx) => {
+      let user = await tx.user.findUnique({
+        where: { googleId: profile.googleId },
+      });
+      if (user && !user.isActive) {
+        throw new UnauthorizedException('User account is inactive');
+      }
+      if (!user) {
+        const existingByEmail = await tx.user.findUnique({
+          where: { email: profile.email },
+        });
+        if (existingByEmail) {
+          if (!existingByEmail.isActive) {
+            throw new UnauthorizedException('User account is inactive');
+          }
+          if (
+            existingByEmail.googleId &&
+            existingByEmail.googleId !== profile.googleId
+          ) {
+            throw new ConflictException(
+              'Email is already linked to another Google account',
+            );
+          }
+          user = await tx.user.update({
+            where: { id: existingByEmail.id },
+            data: {
+              googleId: profile.googleId,
+              isEmailVerified: true,
+              ...(existingByEmail.avatarUrl
+                ? {}
+                : { avatarUrl: profile.avatarUrl }),
+            },
+          });
+        } else {
+          user = await tx.user.create({
+            data: {
+              email: profile.email,
+              name: profile.name,
+              avatarUrl: profile.avatarUrl,
+              password: null,
+              provider: 'GOOGLE',
+              googleId: profile.googleId,
+              role: 'USER',
+              isEmailVerified: true,
+              isActive: true,
+            },
+          });
+        }
+      }
+      return this.issue(tx, user, randomUUID());
+    });
   }
   private verifyRefresh(token: string) {
     try {

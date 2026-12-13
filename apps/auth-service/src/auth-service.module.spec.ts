@@ -17,6 +17,8 @@ import {
 import { AuthServiceModule } from './auth-service.module.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { AuthService } from './auth/auth.service.js';
+import { GoogleOAuthService } from './auth/google-oauth.service.js';
+import { ServiceHandlers } from './service-handlers.js';
 import { UsersService } from './users/users.service.js';
 
 describe('AuthServiceModule DI', () => {
@@ -57,6 +59,7 @@ describe('AuthServiceModule DI', () => {
     ) as unknown[];
 
     expect(authTypes).toContain(PrismaService);
+    expect(authTypes).toContain(GoogleOAuthService);
     expect(usersTypes).toContain(PrismaService);
 
     const mockPrisma = {
@@ -71,6 +74,8 @@ describe('AuthServiceModule DI', () => {
       execute: vi.fn(),
       transaction: vi.fn(),
     };
+
+    const registerHandler = vi.fn();
 
     const moduleRef = await Test.createTestingModule({
       imports: [AuthServiceModule],
@@ -92,11 +97,59 @@ describe('AuthServiceModule DI', () => {
       .overrideProvider(EventHandlers)
       .useValue({ register: vi.fn() })
       .overrideProvider(HttpHandlers)
-      .useValue({ register: vi.fn() })
+      .useValue({ register: registerHandler })
       .compile();
 
     expect(moduleRef.get(AuthService)).toBeInstanceOf(AuthService);
+    expect(moduleRef.get(GoogleOAuthService)).toBeInstanceOf(
+      GoogleOAuthService,
+    );
     expect(moduleRef.get(UsersService)).toBeInstanceOf(UsersService);
+    moduleRef.get(ServiceHandlers).onModuleInit();
+    const registeredIds = registerHandler.mock.calls.map(
+      (call) => call[0] as string,
+    );
+    expect(registeredIds).toEqual(
+      expect.arrayContaining([
+        'auth_get__api_auth_google_url',
+        'auth_post__api_auth_google',
+        'auth_get__api_auth_me',
+        'auth_patch__api_auth_me',
+        'auth_patch__api_admin_users_id_role',
+      ]),
+    );
+
+    const googleUrlHandler = registerHandler.mock.calls.find(
+      (call) => call[0] === 'auth_get__api_auth_google_url',
+    )?.[1] as (req: unknown) => Promise<unknown>;
+    const googleAuthHandler = registerHandler.mock.calls.find(
+      (call) => call[0] === 'auth_post__api_auth_google',
+    )?.[1] as (req: unknown) => Promise<unknown>;
+
+    const urlSpy = vi
+      .spyOn(moduleRef.get(GoogleOAuthService), 'getAuthorizeUrl')
+      .mockReturnValue({ url: 'https://accounts.google.com/o/oauth2/v2/auth' });
+    const authSpy = vi
+      .spyOn(moduleRef.get(AuthService), 'loginWithGoogle')
+      .mockResolvedValue({ accessToken: 'at', refreshToken: 'rt' });
+
+    await expect(
+      googleUrlHandler({
+        query: { redirectUri: 'http://localhost:3000/cb', state: 'st1' },
+      }),
+    ).resolves.toEqual({ url: 'https://accounts.google.com/o/oauth2/v2/auth' });
+    expect(urlSpy).toHaveBeenCalledWith('http://localhost:3000/cb', 'st1');
+
+    await expect(
+      googleAuthHandler({
+        body: { code: 'code-1', redirectUri: 'http://localhost:3000/cb' },
+      }),
+    ).resolves.toEqual({ accessToken: 'at', refreshToken: 'rt' });
+    expect(authSpy).toHaveBeenCalledWith({
+      code: 'code-1',
+      redirectUri: 'http://localhost:3000/cb',
+    });
+
     await moduleRef.close();
   });
 });
