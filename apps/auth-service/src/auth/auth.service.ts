@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   GoogleOAuthService,
   type GoogleAuthInput,
+  type GoogleUserProfile,
 } from './google-oauth.service.js';
 const hash = (value: string) =>
   createHash('sha256').update(value).digest('hex');
@@ -92,6 +93,17 @@ export class AuthService {
   }
   async loginWithGoogle(input: GoogleAuthInput) {
     const profile = await this.googleOAuth.authenticate(input);
+    // Retry once in a fresh transaction: PostgreSQL aborts the current transaction on P2002.
+    try {
+      return await this.resolveAndIssueGoogleLogin(profile);
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        return this.resolveAndIssueGoogleLogin(profile);
+      }
+      throw error;
+    }
+  }
+  private resolveAndIssueGoogleLogin(profile: GoogleUserProfile) {
     return this.db.$transaction(async (tx) => {
       let user = await tx.user.findUnique({
         where: { googleId: profile.googleId },
