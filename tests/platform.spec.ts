@@ -11,7 +11,9 @@ import {
 import {
   AccessTokens,
   constantEqual,
+  requireServiceKey,
 } from '../libs/common/src/platform/security.js';
+import { resolveInternalServiceKey } from '../libs/common/src/platform/http.js';
 import {
   InternalHttp,
   InternalResponseError,
@@ -24,6 +26,7 @@ const keys = generateKeyPairSync('rsa', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
 import {
+  gateway,
   isImplementedRoute,
   isStubRoute,
 } from '../scripts/platform/catalog.mjs';
@@ -68,6 +71,28 @@ describe('access-token trust boundary', () => {
     expect(constantEqual(['secret'], 'secret')).toBe(false);
     expect(constantEqual('wrong', 'secret')).toBe(false);
     expect(constantEqual('secret', 'secret')).toBe(true);
+  });
+  it('isolates internal service keys per service including auth INTERNAL_NOTIFICATION_KEY', () => {
+    const env = {
+      INTERNAL_AUCTION_KEY: 'auction-key',
+      INTERNAL_PAYMENT_KEY: 'payment-key',
+      INTERNAL_NOTIFICATION_KEY: 'notification-key',
+    } as unknown as NodeJS.ProcessEnv;
+
+    expect(resolveInternalServiceKey('product', env)).toBe('auction-key');
+    expect(resolveInternalServiceKey('order', env)).toBe('payment-key');
+    expect(resolveInternalServiceKey('auth', env)).toBe('notification-key');
+    expect(resolveInternalServiceKey('auction', env)).toBeUndefined();
+
+    expect(() =>
+      requireServiceKey('notification-key', resolveInternalServiceKey('auth', env)),
+    ).not.toThrow();
+    expect(() =>
+      requireServiceKey('payment-key', resolveInternalServiceKey('auth', env)),
+    ).toThrow();
+    expect(() =>
+      requireServiceKey('notification-key', resolveInternalServiceKey('order', env)),
+    ).toThrow();
   });
 });
 describe('contracts', () => {
@@ -154,6 +179,19 @@ describe('contracts', () => {
     expect(check({ purpose: 'invalid' })).toBe(false);
     expect(check({ purpose: 'product', extra: true })).toBe(false);
   });
+  it('defines internal auth user contact route and excludes internal routes from KrakenD', () => {
+    const doc = document('auth');
+    const op = doc.paths['/internal/auth/users/{id}/contact']?.get;
+    expect(op).toBeDefined();
+    expect(op?.['x-auth']).toBe('internal');
+    expect(op?.['x-backend-path']).toBe('/internal/users/{id}/contact');
+    expect(op?.['x-implementation']).toBe('implemented');
+
+    const gw = gateway('docker', {});
+    expect(
+      gw.endpoints.some((ep) => ep.endpoint.startsWith('/internal/')),
+    ).toBe(false);
+  });
   it('gives each consumer its own fan-out queue', () => {
     const queues = RMQ_BINDINGS.filter((x) =>
       x.bindings.some(
@@ -229,6 +267,46 @@ describe('internal HTTP failure policy', () => {
       ),
     ).rejects.toBeInstanceOf(InternalResponseError);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('calls auth internal user contact endpoint with INTERNAL_NOTIFICATION_KEY and correlationId', async () => {
+    const originalAuthUrl = process.env.AUTH_SERVICE_URL;
+    const originalNotifKey = process.env.INTERNAL_NOTIFICATION_KEY;
+    process.env.AUTH_SERVICE_URL = 'http://auth-service:3001';
+    process.env.INTERNAL_NOTIFICATION_KEY = 'notif-internal-secret';
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        id: '10000000-0000-4000-8000-000000000003',
+        email: 'bidder@simonthuan.dev',
+        name: 'Bidder',
+        isActive: true,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const contact = await new InternalHttp().userContact(
+        '10000000-0000-4000-8000-000000000003',
+        'corr-123',
+      );
+      expect(contact.email).toBe('bidder@simonthuan.dev');
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://auth-service:3001/internal/users/10000000-0000-4000-8000-000000000003/contact',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({
+            'x-service-key': 'notif-internal-secret',
+            'x-correlation-id': 'corr-123',
+          }),
+        }),
+      );
+    } finally {
+      if (originalAuthUrl === undefined) delete process.env.AUTH_SERVICE_URL;
+      else process.env.AUTH_SERVICE_URL = originalAuthUrl;
+      if (originalNotifKey === undefined)
+        delete process.env.INTERNAL_NOTIFICATION_KEY;
+      else process.env.INTERNAL_NOTIFICATION_KEY = originalNotifKey;
+    }
   });
 });
 
