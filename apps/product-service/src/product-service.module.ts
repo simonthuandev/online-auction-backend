@@ -10,6 +10,7 @@ import { ReservationService } from './reservation/reservation.service.js';
 import { ReservationRepository } from './reservation/reservation.repository.js';
 import { LifecycleConsumer } from './lifecycle/lifecycle.consumer.js';
 import { LifecycleRepository } from './lifecycle/lifecycle.repository.js';
+import { CloudinaryService } from './upload/cloudinary.service.js';
 @Module({
   providers: [
     ServiceHandlers,
@@ -20,6 +21,7 @@ import { LifecycleRepository } from './lifecycle/lifecycle.repository.js';
     ReservationRepository,
     LifecycleConsumer,
     LifecycleRepository,
+    CloudinaryService,
   ],
   imports: [
     PrismaModule,

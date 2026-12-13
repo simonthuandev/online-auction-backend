@@ -5,13 +5,14 @@ import { ServiceHandlers } from '../service-handlers.js';
 import { ProductService } from './product.service.js';
 import { ReservationService } from '../reservation/reservation.service.js';
 import { LifecycleConsumer } from '../lifecycle/lifecycle.consumer.js';
+import { CloudinaryService } from '../upload/cloudinary.service.js';
 import type { EventHandlers, HttpHandlers } from '@app/common';
 
 type TestRequest = {
   params: Record<string, string>;
   query: Record<string, string>;
   body: unknown;
-  principal?: { sub: string; role: 'SELLER' };
+  principal?: { sub: string; role: 'USER' | 'SELLER' | 'ADMIN' };
 };
 
 describe('Product HTTP handlers', () => {
@@ -52,6 +53,9 @@ describe('Product HTTP handlers', () => {
     handleAuctionStarted: vi.fn(),
     handleAuctionEnded: vi.fn(),
   };
+  const cloudinary = {
+    createUploadSignature: vi.fn(),
+  };
 
   beforeEach(() => {
     registered.clear();
@@ -64,10 +68,11 @@ describe('Product HTTP handlers', () => {
       products as unknown as ProductService,
       reservations as unknown as ReservationService,
       lifecycle as unknown as LifecycleConsumer,
+      cloudinary as unknown as CloudinaryService,
     ).onModuleInit();
   });
 
-  it('registers every Product CRUD and reservation operation from the contract', () => {
+  it('registers every Product CRUD, upload signature, and reservation operation from the contract', () => {
     expect(
       [
         'product_get__api_products',
@@ -77,6 +82,7 @@ describe('Product HTTP handlers', () => {
         'product_patch__api_products_id',
         'product_delete__api_products_id',
         'product_put__internal_products_id_auction-reservation',
+        'product_post__api_uploads_cloudinary-signature',
       ].every((operationId) => registered.has(operationId)),
     ).toBe(true);
   });
@@ -186,5 +192,40 @@ describe('Product HTTP handlers', () => {
     const endedEvent = { eventName: 'auction.ended' } as any;
     await endedHandler(mockTx, endedEvent);
     expect(lifecycle.handleAuctionEnded).toHaveBeenCalledWith(mockTx, endedEvent);
+  });
+
+  it('delegates product_post__api_uploads_cloudinary-signature to CloudinaryService with principal and purpose', async () => {
+    const handler = registered.get(
+      'product_post__api_uploads_cloudinary-signature',
+    );
+    if (!handler) {
+      throw new Error('Cloudinary signature handler was not registered');
+    }
+
+    const principal = { sub: 'user-123', role: 'USER' as const };
+    const signatureResponse = {
+      cloudName: 'demo',
+      apiKey: 'key',
+      timestamp: 1700000000,
+      signature: 'abc',
+      folder: 'online-auction/avatars',
+      uploadUrl: 'https://api.cloudinary.com/v1_1/demo/image/upload',
+      allowedFormats: ['jpg', 'jpeg', 'png', 'webp'],
+      maxFileSizeBytes: 5242880,
+    };
+    cloudinary.createUploadSignature.mockResolvedValueOnce(signatureResponse);
+
+    const result = await handler({
+      params: {},
+      query: {},
+      body: { purpose: 'avatar' },
+      principal,
+    });
+
+    expect(cloudinary.createUploadSignature).toHaveBeenCalledWith(
+      principal,
+      'avatar',
+    );
+    expect(result).toEqual(signatureResponse);
   });
 });
