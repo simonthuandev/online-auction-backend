@@ -151,10 +151,73 @@ Kiểm chứng nhanh:
 
 ---
 
+## Demo bổ sung — Email Thông báo đa Provider (`[EXT-03]`)
+
+### Chế độ mặc định (`EMAIL_PROVIDER=disabled`)
+- Khi `EMAIL_PROVIDER=disabled` (hoặc bỏ trống), `notification-service` chỉ lưu thông báo vào `notification_db` và phát Socket.IO, không gọi sang `auth-service` hay gửi email ra ngoài.
+
+### Lựa chọn 1 — Test hộp thư Local với Mailpit (không cần API key thật)
+1. Khởi động container Mailpit qua Compose profile `mail`:
+   ```bash
+   docker compose --profile mail up -d mailpit
+   ```
+2. Cấu hình `.env`:
+   ```env
+   EMAIL_PROVIDER=smtp
+   EMAIL_FROM=noreply@auction.local
+   SMTP_HOST=mailpit
+   SMTP_PORT=1025
+   SMTP_SECURE=false
+   SMTP_USER=
+   SMTP_PASS=
+   EMAIL_NOTIFY_OUTBID=true
+   EMAIL_ALLOW_TEST_DOMAINS=true
+   ```
+3. Khởi động lại `notification-service` và chạy E2E hoặc thao tác thực tế:
+   ```bash
+   docker compose up -d notification-service
+   npm run platform:e2e
+   ```
+4. Mở giao diện hộp thư tại `http://localhost:8025` để xem email HTML tiếng Việt (`AUCTION_WON`, `AUCTION_ENDED`, `PAYMENT_SUCCESS`, `OUTBID`) được gửi đến các tài khoản seed.
+
+### Lựa chọn 2 — Gửi email thật qua Resend với subdomain của `simonthuan.dev` (từ `localhost`)
+1. Trên Resend Dashboard, thêm subdomain (ví dụ `auction-mail.simonthuan.dev`) và cấu hình đầy đủ các bản ghi DNS (SPF/DKIM) trên Name.com đến khi trạng thái chuyển **Verified**.
+2. Cấu hình `.env`:
+   ```env
+   EMAIL_PROVIDER=resend
+   EMAIL_FROM=Online Auction <noreply@auction-mail.simonthuan.dev>
+   RESEND_API_KEY=<re_api_key_cua_ban>
+   EMAIL_NOTIFY_OUTBID=false
+   EMAIL_ALLOW_TEST_DOMAINS=false
+   ```
+   > Giữ `EMAIL_ALLOW_TEST_DOMAINS=false` để các tài khoản seed đuôi `.test` không gửi ra Resend gây bounce.
+3. Khởi động lại `notification-service`:
+   ```bash
+   docker compose up -d notification-service
+   ```
+
+### Lựa chọn 3 — Gmail SMTP App Password
+1. Bật xác thực 2 bước (2-Step Verification) trên Google Account và tạo App Password (16 ký tự).
+2. Cấu hình `.env`:
+   ```env
+   EMAIL_PROVIDER=smtp
+   EMAIL_FROM=<your-email@gmail.com>
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=465
+   SMTP_SECURE=true
+   SMTP_USER=<your-email@gmail.com>
+   SMTP_PASS=<16-char-app-password>
+   EMAIL_NOTIFY_OUTBID=false
+   EMAIL_ALLOW_TEST_DOMAINS=false
+   ```
+3. Khởi động lại `notification-service`: `docker compose up -d notification-service`.
+
+---
+
 ## 5. Khung trình bày kiến trúc cho 3 thành viên
 
 | Thành viên | Service phụ trách | Điểm nhấn kiến trúc khi trình bày |
 | --- | --- | --- |
 | **TV1** | `auth-service`, `auction-service` | JWT RS256 stateless + Refresh Token rotation & reuse detection (`SELECT ... FOR UPDATE` trong `auth_db`); Auction worker reservation (`202 INITIALIZING` → `PENDING`); Lifecycle scheduler dùng `FOR UPDATE SKIP LOCKED` + `timezone('UTC', now())`; đặt bid dùng `withIdempotency`, khóa dòng `Auction`, tăng `version` nguyên tử, `BigInt` cho chuỗi tiền VND, phát Socket.IO chỉ sau commit. |
-| **TV2** | `product-service`, `notification-service` | Database-per-service tách biệt (`product_db`, `notification_db`); Reservation nội bộ qua `INTERNAL_AUCTION_KEY` dùng `FOR UPDATE` + idempotent theo `auctionId` (partial unique `ProductImage_one_primary`); Consumer `lifecycle` kiểm tra `reservedAuctionId` & `aggregateVersion > lastAuctionVersion` chống event cũ/đảo thứ tự; Notification dedupe 2 lớp (`ProcessedEvent` + `UNIQUE(sourceEventId, userId, type)`) và phát socket `/notifications` từ callback hậu commit. |
+| **TV2** | `product-service`, `notification-service` | Database-per-service tách biệt (`product_db`, `notification_db`); Reservation nội bộ qua `INTERNAL_AUCTION_KEY` dùng `FOR UPDATE` + idempotent theo `auctionId` (partial unique `ProductImage_one_primary`); Consumer `lifecycle` kiểm tra `reservedAuctionId` & `aggregateVersion > lastAuctionVersion` chống event cũ/đảo thứ tự; Notification dedupe 2 lớp (`ProcessedEvent` + `UNIQUE(sourceEventId, userId, type)`), phát socket `/notifications` và gửi email đa provider (`disabled \| resend \| smtp`) best-effort hậu commit qua `INTERNAL_NOTIFICATION_KEY`. |
 | **TV3** | `order-service`, `payment-service` | Order tạo từ `auction.ended` (`ON CONFLICT ("auctionId") DO NOTHING`), chỉ buyer/seller được đọc, đối chiếu `buyerId`/`amount`/`currency` trước khi `PAID`; Payment tách `Payment` & `PaymentAttempt` (partial unique `PaymentAttempt_one_pending`), lấy giá từ `payment-context` ngoài transaction; hỗ trợ COD (Admin confirm) và VNPay (HMAC-SHA512 constant-time, GMT+7 ↔ UTC, IPN luôn trả HTTP 200, callback trễ & Outbox `payment.succeeded`). |

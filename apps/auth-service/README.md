@@ -25,6 +25,7 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/auth.json). Dev cung cấp `GE
 |---|---|---|---|
 | `GET /api/auth/health` | `auth_get__api_auth_health` | public  | completed |
 | `GET /internal/auth/dependencies` | `auth_get__internal_auth_dependencies` | internal  | completed |
+| `GET /internal/auth/users/{id}/contact` | `auth_get__internal_auth_users_id_contact` | internal | implemented |
 | `POST /api/auth/register` | `auth_post__api_auth_register` | public  | completed |
 | `POST /api/auth/login` | `auth_post__api_auth_login` | public  | completed |
 | `POST /api/auth/refresh` | `auth_post__api_auth_refresh` | public  | completed |
@@ -259,6 +260,28 @@ Response 200:
 
 > **Lưu ý về hiệu lực của Role mới:** Access token đang sống (15 phút) của người dùng vẫn mang role cũ do chữ ký JWT RS256 độc lập. Role mới sẽ có hiệu lực ngay ở lần đăng nhập (login) hoặc làm mới token (refresh) kế tiếp (cơ chế refresh đọc trực tiếp thông tin user từ database nên token mới được cấp sẽ mang role đã cập nhật).
 
+### Ví dụ API Nội bộ Lấy Thông tin Liên hệ (`[EXT-03]`)
+
+Endpoint nội bộ phục vụ `notification-service` lấy thông tin liên hệ hậu commit để gửi email; được bảo vệ bằng header `x-service-key: <INTERNAL_NOTIFICATION_KEY>` và **không** publish qua KrakenD Gateway:
+
+```http
+GET /internal/users/10000000-0000-4000-8000-000000000003/contact HTTP/1.1
+Host: auth-service:3001
+x-service-key: <INTERNAL_NOTIFICATION_KEY>
+x-correlation-id: <correlation-uuid>
+```
+
+Response 200:
+```json
+{
+  "id": "10000000-0000-4000-8000-000000000003",
+  "email": "bidder@auction.test",
+  "name": "Bidder One",
+  "isActive": true
+}
+```
+Trả `404 Not Found` nếu không tìm thấy user. Với user bị khóa (`isActive: false`), endpoint vẫn trả `200` kèm `isActive: false` để service gọi tự quyết định bỏ qua gửi email.
+
 
 ## Điểm viết nghiệp vụ
 
@@ -288,7 +311,7 @@ Không tạo controller trùng route dispatcher. Có thể tự tổ chức doma
 
 ## Biến môi trường
 
-Service nhận `AUTH_DATABASE_URL`, `AUTH_PORT`, JWT public key/issuer/audience, RABBITMQ_URL, REDIS_URL, CORS_ORIGINS và PLATFORM_ADMIN_KEY. Auth nhận thêm private key/refresh secret và các biến Google OAuth tùy chọn (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` — mặc định rỗng). Auction/Product nhận INTERNAL_AUCTION_KEY; Payment/Order nhận INTERNAL_PAYMENT_KEY. Compose chỉ cấp credential cần thiết.
+Service nhận `AUTH_DATABASE_URL`, `AUTH_PORT`, JWT public key/issuer/audience, RABBITMQ_URL, REDIS_URL, CORS_ORIGINS và PLATFORM_ADMIN_KEY. Auth nhận thêm private key/refresh secret, `INTERNAL_NOTIFICATION_KEY` (xác thực route nội bộ `/internal/users/{id}/contact`), và các biến Google OAuth tùy chọn (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` — mặc định rỗng). Auction/Product nhận INTERNAL_AUCTION_KEY; Payment/Order nhận INTERNAL_PAYMENT_KEY. Compose chỉ cấp credential cần thiết.
 
 Host entrypoint dùng role riêng từ `AUTH_DB_USER/PASSWORD`; không copy secret vào code. Demo chỉ bật khi PLATFORM_DEMO_ENABLED=true và NODE_ENV khác production.
 
@@ -300,6 +323,7 @@ Host entrypoint dùng role riêng từ `AUTH_DB_USER/PASSWORD`; không copy secr
 
 - [x] Hoàn thiện profile và quản trị role.
 - [x] Hỗ trợ Google OAuth (`GET /api/auth/google/url`, `POST /api/auth/google`) và liên kết tài khoản Local/Google.
+- [x] Cung cấp route nội bộ `/internal/users/{id}/contact` (`INTERNAL_NOTIFICATION_KEY`) phục vụ gửi email thông báo.
 - [x] Giữ rotation/reuse detection; không lưu refresh token thô.
 - [x] Test request hợp lệ/sai quyền/không tồn tại/conflict và response đúng contract.
 - [x] Test rollback, retry và event trùng nếu có consumer/producer.
