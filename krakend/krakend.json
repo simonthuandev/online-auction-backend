@@ -608,6 +608,44 @@
       ]
     },
     {
+      "endpoint": "/api/seller/products",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://product-service:3002"
+          ],
+          "url_pattern": "/seller/products",
+          "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
       "endpoint": "/api/auction/health",
       "method": "GET",
       "output_encoding": "no-op",
@@ -783,6 +821,44 @@
           ],
           "url_pattern": "/auctions/{id}/bids",
           "method": "POST",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/seller/auctions",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://auction-service:3003"
+          ],
+          "url_pattern": "/seller/auctions",
+          "method": "GET",
           "encoding": "no-op"
         }
       ]
