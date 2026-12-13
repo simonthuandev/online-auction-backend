@@ -14,6 +14,7 @@ import { ProductServiceModule } from './product-service.module.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { ProductRepository } from './product/product.repository.js';
 import { ReservationRepository } from './reservation/reservation.repository.js';
+import { CloudinaryService } from './upload/cloudinary.service.js';
 
 describe('ProductServiceModule DI', () => {
   it('retains runtime PrismaService metadata and resolves repositories cleanly', async () => {
@@ -69,6 +70,7 @@ describe('ProductServiceModule DI', () => {
     expect(moduleRef.get(ReservationRepository)).toBeInstanceOf(
       ReservationRepository,
     );
+    expect(moduleRef.get(CloudinaryService)).toBeInstanceOf(CloudinaryService);
     await moduleRef.close();
   });
 });

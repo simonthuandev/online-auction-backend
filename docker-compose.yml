@@ -217,6 +217,10 @@ services:
       PRODUCT_PORT: '3002'
       NODE_ENV: 'production'
       INTERNAL_AUCTION_KEY: '${INTERNAL_AUCTION_KEY}'
+      CLOUDINARY_CLOUD_NAME: '${CLOUDINARY_CLOUD_NAME:-}'
+      CLOUDINARY_API_KEY: '${CLOUDINARY_API_KEY:-}'
+      CLOUDINARY_API_SECRET: '${CLOUDINARY_API_SECRET:-}'
+      CLOUDINARY_FOLDER: '${CLOUDINARY_FOLDER:-online-auction}'
     volumes:
       - './.local/keys/public.pem:/run/keys/public.pem:ro'
     stop_grace_period: '15s'

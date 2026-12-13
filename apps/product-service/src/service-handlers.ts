@@ -13,6 +13,10 @@ import type {
 import { ReservationService } from './reservation/reservation.service.js';
 import type { ReserveProductInput } from './reservation/reservation.dto.js';
 import { LifecycleConsumer } from './lifecycle/lifecycle.consumer.js';
+import {
+  CloudinaryService,
+  type CreateCloudinarySignatureInput,
+} from './upload/cloudinary.service.js';
 
 /** Register service-owned business handlers here; infrastructure is already wired. */
 @Injectable()
@@ -24,6 +28,7 @@ export class ServiceHandlers implements OnModuleInit {
     private readonly products: ProductService,
     private readonly reservations: ReservationService,
     private readonly lifecycle: LifecycleConsumer,
+    private readonly cloudinary: CloudinaryService,
   ) {}
   onModuleInit() {
     this.http.register('product_get__api_categories', async (request) =>
@@ -98,6 +103,16 @@ export class ServiceHandlers implements OnModuleInit {
           String(request.params.id),
           body.auctionId,
           body.sellerId,
+        );
+      },
+    );
+    this.http.register(
+      'product_post__api_uploads_cloudinary-signature',
+      async (request) => {
+        const body = request.body as CreateCloudinarySignatureInput;
+        return this.cloudinary.createUploadSignature(
+          request.principal,
+          body.purpose,
         );
       },
     );
