@@ -116,6 +116,7 @@ describe('AuthServiceModule DI', () => {
         'auth_get__api_auth_me',
         'auth_patch__api_auth_me',
         'auth_patch__api_admin_users_id_role',
+        'auth_get__internal_auth_users_id_contact',
       ]),
     );
 
@@ -125,6 +126,9 @@ describe('AuthServiceModule DI', () => {
     const googleAuthHandler = registerHandler.mock.calls.find(
       (call) => call[0] === 'auth_post__api_auth_google',
     )?.[1] as (req: unknown) => Promise<unknown>;
+    const contactHandler = registerHandler.mock.calls.find(
+      (call) => call[0] === 'auth_get__internal_auth_users_id_contact',
+    )?.[1] as (req: unknown) => Promise<unknown>;
 
     const urlSpy = vi
       .spyOn(moduleRef.get(GoogleOAuthService), 'getAuthorizeUrl')
@@ -132,6 +136,14 @@ describe('AuthServiceModule DI', () => {
     const authSpy = vi
       .spyOn(moduleRef.get(AuthService), 'loginWithGoogle')
       .mockResolvedValue({ accessToken: 'at', refreshToken: 'rt' });
+    const contactSpy = vi
+      .spyOn(moduleRef.get(UsersService), 'getContactById')
+      .mockResolvedValue({
+        id: '10000000-0000-4000-8000-000000000003',
+        email: 'bidder@auction.test',
+        name: 'Bidder',
+        isActive: true,
+      });
 
     await expect(
       googleUrlHandler({
@@ -149,6 +161,20 @@ describe('AuthServiceModule DI', () => {
       code: 'code-1',
       redirectUri: 'http://localhost:3000/cb',
     });
+
+    await expect(
+      contactHandler({
+        params: { id: '10000000-0000-4000-8000-000000000003' },
+      }),
+    ).resolves.toEqual({
+      id: '10000000-0000-4000-8000-000000000003',
+      email: 'bidder@auction.test',
+      name: 'Bidder',
+      isActive: true,
+    });
+    expect(contactSpy).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000003',
+    );
 
     await moduleRef.close();
   });

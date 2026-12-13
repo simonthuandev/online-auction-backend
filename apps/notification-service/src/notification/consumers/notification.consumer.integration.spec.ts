@@ -8,7 +8,12 @@ import {
   integrationEnabled,
   cleanupRunData,
 } from '../../../../../tests/support/pg-database.js';
-import { Realtime, type IntegrationEvent } from '@app/common';
+import {
+  InternalHttp,
+  Realtime,
+  type IntegrationEvent,
+} from '@app/common';
+import type { EmailService } from '../../email/email.service.js';
 
 type BidPlacedEvent = Extract<IntegrationEvent, { eventName: 'bid.placed' }>;
 type AuctionEndedEvent = Extract<IntegrationEvent, { eventName: 'auction.ended' }>;
@@ -29,8 +34,18 @@ describe.skipIf(!integrationEnabled)(
     const mockRealtime = {
       publishNotification: vi.fn(),
     };
+    const mockInternalHttp = {
+      userContact: vi.fn(),
+    };
+    const mockEmailService = {
+      isEnabled: vi.fn().mockReturnValue(false),
+      shouldSendForType: vi.fn().mockReturnValue(true),
+      sendNotificationEmail: vi.fn(),
+    };
     const consumer = new NotificationConsumer(
       mockRealtime as unknown as Realtime,
+      mockInternalHttp as unknown as InternalHttp,
+      mockEmailService as unknown as EmailService,
     );
 
     const createdEventIds: string[] = [];

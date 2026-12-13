@@ -363,6 +363,58 @@ describe('UsersService (Unit Tests)', () => {
     });
   });
 
+  describe('getContactById [EXT-03]', () => {
+    it('returns active contact payload and strips sensitive fields', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: sampleDbUser.id,
+        email: sampleDbUser.email,
+        name: sampleDbUser.name,
+        isActive: true,
+      });
+
+      const result = await service.getContactById(sampleDbUser.id);
+
+      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: sampleDbUser.id },
+        select: { id: true, email: true, name: true, isActive: true },
+      });
+      expect(result).toEqual({
+        id: sampleDbUser.id,
+        email: 'test@auction.test',
+        name: 'Test User',
+        isActive: true,
+      });
+      expect((result as Record<string, unknown>).password).toBeUndefined();
+      expect((result as Record<string, unknown>).googleId).toBeUndefined();
+      expect((result as Record<string, unknown>).role).toBeUndefined();
+    });
+
+    it('returns isActive: false instead of throwing for inactive users', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: sampleDbUser.id,
+        email: sampleDbUser.email,
+        name: sampleDbUser.name,
+        isActive: false,
+      });
+
+      const result = await service.getContactById(sampleDbUser.id);
+      expect(result).toEqual({
+        id: sampleDbUser.id,
+        email: 'test@auction.test',
+        name: 'Test User',
+        isActive: false,
+      });
+    });
+
+    it('throws 404 NotFoundException if target user does not exist', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(service.getContactById('missing-user-id')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('ServiceHandlers integration', () => {
     it('registers GET/PATCH /api/auth/me and PATCH /api/admin/users/:id/role operations', async () => {
       const http = new HttpHandlers();
@@ -380,10 +432,28 @@ describe('UsersService (Unit Tests)', () => {
       const getHandler = http.get('auth_get__api_auth_me');
       const patchHandler = http.get('auth_patch__api_auth_me');
       const adminRoleHandler = http.get('auth_patch__api_admin_users_id_role');
+      const contactHandler = http.get('auth_get__internal_auth_users_id_contact');
 
       expect(getHandler).toBeDefined();
       expect(patchHandler).toBeDefined();
       expect(adminRoleHandler).toBeDefined();
+      expect(contactHandler).toBeDefined();
+
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: sampleDbUser.id,
+        email: sampleDbUser.email,
+        name: sampleDbUser.name,
+        isActive: true,
+      });
+      const contactRes = await contactHandler!({
+        params: { id: sampleDbUser.id },
+      } as unknown as Parameters<typeof contactHandler>[0]);
+      expect(contactRes).toEqual({
+        id: sampleDbUser.id,
+        email: sampleDbUser.email,
+        name: sampleDbUser.name,
+        isActive: true,
+      });
 
       // GET calls
       const getRes = await getHandler!({

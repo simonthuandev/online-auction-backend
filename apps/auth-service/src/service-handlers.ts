@@ -81,5 +81,13 @@ export class ServiceHandlers implements OnModuleInit {
         return this.users.updateUserRole(adminId, targetUserId, newRole);
       },
     );
+
+    this.http.register(
+      'auth_get__internal_auth_users_id_contact',
+      async (request: AuthRequest) => {
+        const targetUserId = String(request.params.id);
+        return this.users.getContactById(targetUserId);
+      },
+    );
   }
 }

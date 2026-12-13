@@ -2,6 +2,7 @@ import { Injectable, BadGatewayException } from '@nestjs/common';
 import type {
   ProductReservation as Reservation,
   OrderPaymentContext as PaymentContext,
+  AuthUserContact as UserContact,
 } from '../contracts/http.generated.js';
 @Injectable()
 export class InternalHttp {
@@ -55,6 +56,14 @@ export class InternalHttp {
       `${process.env.ORDER_SERVICE_URL}/internal/orders/${id}/payment-context`,
       'GET',
       process.env.INTERNAL_PAYMENT_KEY!,
+      correlationId,
+    );
+  }
+  userContact(userId: string, correlationId: string) {
+    return this.request<UserContact>(
+      `${process.env.AUTH_SERVICE_URL}/internal/users/${encodeURIComponent(userId)}/contact`,
+      'GET',
+      process.env.INTERNAL_NOTIFICATION_KEY!,
       correlationId,
     );
   }

@@ -22,6 +22,13 @@ export interface UserProfile {
   isActive: boolean;
 }
 
+export interface UserContact {
+  id: string;
+  email: string;
+  name: string;
+  isActive: boolean;
+}
+
 function mapToProfile(user: User): UserProfile {
   return {
     id: user.id,
@@ -57,6 +64,27 @@ export class UsersService {
       throw new UnauthorizedException('User account is inactive or not found');
     }
     return mapToProfile(user);
+  }
+
+  async getContactById(userId: string): Promise<UserContact> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        isActive: true,
+      },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      isActive: user.isActive,
+    };
   }
 
   async updateProfile(

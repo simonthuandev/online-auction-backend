@@ -13,6 +13,8 @@ import {
 import { NotificationServiceModule } from './notification-service.module.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { NotificationRepository } from './notification/notification.repository.js';
+import { NotificationConsumer } from './notification/consumers/notification.consumer.js';
+import { EmailService } from './email/email.service.js';
 
 describe('NotificationServiceModule DI', () => {
   it('retains runtime PrismaService metadata and resolves NotificationRepository cleanly', async () => {
@@ -20,8 +22,15 @@ describe('NotificationServiceModule DI', () => {
       'design:paramtypes',
       NotificationRepository,
     ) as unknown[];
+    const consumerTypes = Reflect.getMetadata(
+      'design:paramtypes',
+      NotificationConsumer,
+    ) as unknown[];
 
     expect(repoTypes).toContain(PrismaService);
+    expect(consumerTypes).toContain(Realtime);
+    expect(consumerTypes).toContain(InternalHttp);
+    expect(consumerTypes).toContain(EmailService);
 
     const mockPrisma = {
       $queryRawUnsafe: vi.fn(),
@@ -61,6 +70,10 @@ describe('NotificationServiceModule DI', () => {
 
     expect(moduleRef.get(NotificationRepository)).toBeInstanceOf(
       NotificationRepository,
+    );
+    expect(moduleRef.get(EmailService)).toBeInstanceOf(EmailService);
+    expect(moduleRef.get(NotificationConsumer)).toBeInstanceOf(
+      NotificationConsumer,
     );
     await moduleRef.close();
   });

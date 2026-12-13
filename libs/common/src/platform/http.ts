@@ -138,6 +138,15 @@ export class PlatformExceptionFilter implements ExceptionFilter {
 }
 const idSchema = { type: 'string', format: 'uuid' };
 const validId = validator(idSchema);
+export function resolveInternalServiceKey(
+  service: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (service === 'product') return env.INTERNAL_AUCTION_KEY;
+  if (service === 'order') return env.INTERNAL_PAYMENT_KEY;
+  if (service === 'auth') return env.INTERNAL_NOTIFICATION_KEY;
+  return undefined;
+}
 const demoAllowed = () =>
   process.env.PLATFORM_DEMO_ENABLED === 'true' &&
   ['development', 'test'].includes(process.env.NODE_ENV || '');
@@ -242,9 +251,7 @@ export function registerPlatformHttp(app: INestApplication, service: string) {
         if (op['x-auth'] === 'internal')
           requireServiceKey(
             req.headers['x-service-key'],
-            service === 'product'
-              ? process.env.INTERNAL_AUCTION_KEY
-              : process.env.INTERNAL_PAYMENT_KEY,
+            resolveInternalServiceKey(service),
           );
         if (bodyCheck && !bodyCheck(req.body))
           throw new HttpException(
