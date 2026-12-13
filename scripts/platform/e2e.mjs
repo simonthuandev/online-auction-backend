@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { io } from 'socket.io-client';
@@ -441,6 +441,60 @@ try {
         ),
       'winner receives PAYMENT_SUCCESS notification',
     );
+  });
+
+  await step('verify VNPay IPN & Return handlers are registered (not 501)', async () => {
+    const tmnCode = (process.env.VNPAY_TMN_CODE || '').trim();
+    const hashSecret = (process.env.VNPAY_HASH_SECRET || '').trim();
+
+    if (tmnCode && hashSecret) {
+      const sampleParams = {
+        vnp_Amount: '10000000',
+        vnp_PayDate: '20261111173000',
+        vnp_ResponseCode: '00',
+        vnp_TmnCode: tmnCode,
+        vnp_TransactionNo: '14000001',
+        vnp_TransactionStatus: '00',
+        vnp_TxnRef: 'nonexistentref123456',
+      };
+      const signData = Object.keys(sampleParams)
+        .sort()
+        .map((k) => `${k}=${encodeURIComponent(sampleParams[k]).replace(/%20/g, '+')}`)
+        .join('&');
+      const secureHash = createHmac('sha512', hashSecret)
+        .update(Buffer.from(signData, 'utf8'))
+        .digest('hex');
+
+      const okReturn = await request(
+        `${gatewayBase}/api/payments/vnpay/return?${signData}&vnp_SecureHash=${secureHash}`,
+      );
+      assert.equal(okReturn.status, 200, JSON.stringify(okReturn.data));
+      assert.equal(okReturn.data.RspCode, '00');
+
+      const badReturn = await request(
+        `${gatewayBase}/api/payments/vnpay/return?${signData}&vnp_SecureHash=${'0'.repeat(128)}`,
+      );
+      assert.equal(badReturn.status, 200, JSON.stringify(badReturn.data));
+      assert.equal(badReturn.data.RspCode, '97');
+
+      const unknownIpn = await request(
+        `${gatewayBase}/api/payments/vnpay/ipn?${signData}&vnp_SecureHash=${secureHash}`,
+      );
+      assert.equal(unknownIpn.status, 200, JSON.stringify(unknownIpn.data));
+      assert.equal(unknownIpn.data.RspCode, '01');
+    } else {
+      const retRes = await request(
+        `${gatewayBase}/api/payments/vnpay/return?vnp_TxnRef=check`,
+      );
+      assert.equal(retRes.status, 200, JSON.stringify(retRes.data));
+      assert.equal(retRes.data.RspCode, '99');
+
+      const ipnRes = await request(
+        `${gatewayBase}/api/payments/vnpay/ipn?vnp_TxnRef=check`,
+      );
+      assert.equal(ipnRes.status, 200, JSON.stringify(ipnRes.data));
+      assert.equal(ipnRes.data.RspCode, '99');
+    }
   });
 
   await step('verify 0 new messages in RabbitMQ DLQs', async () => {
