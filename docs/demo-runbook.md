@@ -151,6 +151,35 @@ Kiểm chứng nhanh:
 
 ---
 
+## Demo bổ sung — Upload ảnh Cloudinary Signed Direct Upload (`[EXT-02]`)
+
+### Chế độ mặc định (chưa cấu hình Cloudinary)
+- Khi bất kỳ biến nào trong `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` trong `.env` đang để trống:
+  - `POST /api/uploads/cloudinary-signature` trả `501 FEATURE_NOT_IMPLEMENTED` (vẫn giữ kiểm tra phân quyền trước đó: chưa đăng nhập trả `401`, tài khoản `USER` gửi `purpose: "product"` trả `403`).
+
+### Bật Cloudinary trên local
+Điền 4 biến vào `.env` (chỉ được inject vào `product-service`):
+
+```env
+CLOUDINARY_CLOUD_NAME=<cloud-name>
+CLOUDINARY_API_KEY=<api-key>
+CLOUDINARY_API_SECRET=<api-secret>
+CLOUDINARY_FOLDER=online-auction
+```
+
+Khởi động lại `product-service` để nạp biến môi trường mới:
+
+```bash
+docker compose up -d product-service
+```
+
+### Kiểm chứng nhanh
+1. Seller gọi `POST /api/uploads/cloudinary-signature` với `{ "purpose": "product" }` → nhận `200 { uploadUrl, cloudName, apiKey, timestamp, signature, folder, allowedFormats, maxFileSizeBytes }` (`folder` = `online-auction/products`, tự động tạo trên Cloudinary nếu chưa tồn tại; `CLOUDINARY_API_SECRET` không bao giờ lộ ra response).
+2. Client (Web/Mobile) upload ảnh trực tiếp lên `POST <uploadUrl>` (`multipart/form-data` gồm `file`, `api_key`, `timestamp`, `signature`, `folder`, `allowed_formats`, `unique_filename="true"`) → nhận `secure_url`.
+3. Gắn `secure_url` nhận được vào sản phẩm qua `POST /api/products` / `PATCH /api/products/{id}` (hoặc xin chữ ký với `purpose: "avatar"` để cập nhật hồ sơ qua `PATCH /api/users/me`).
+
+---
+
 ## Demo bổ sung — Email Thông báo đa Provider (`[EXT-03]`)
 
 ### Chế độ mặc định (`EMAIL_PROVIDER=disabled`)
@@ -219,5 +248,5 @@ Kiểm chứng nhanh:
 | Thành viên | Service phụ trách | Điểm nhấn kiến trúc khi trình bày |
 | --- | --- | --- |
 | **TV1** | `auth-service`, `auction-service` | JWT RS256 stateless + Refresh Token rotation & reuse detection (`SELECT ... FOR UPDATE` trong `auth_db`); Auction worker reservation (`202 INITIALIZING` → `PENDING`); Lifecycle scheduler dùng `FOR UPDATE SKIP LOCKED` + `timezone('UTC', now())`; đặt bid dùng `withIdempotency`, khóa dòng `Auction`, tăng `version` nguyên tử, `BigInt` cho chuỗi tiền VND, phát Socket.IO chỉ sau commit. |
-| **TV2** | `product-service`, `notification-service` | Database-per-service tách biệt (`product_db`, `notification_db`); Reservation nội bộ qua `INTERNAL_AUCTION_KEY` dùng `FOR UPDATE` + idempotent theo `auctionId` (partial unique `ProductImage_one_primary`); Consumer `lifecycle` kiểm tra `reservedAuctionId` & `aggregateVersion > lastAuctionVersion` chống event cũ/đảo thứ tự; Notification dedupe 2 lớp (`ProcessedEvent` + `UNIQUE(sourceEventId, userId, type)`), phát socket `/notifications` và gửi email đa provider (`disabled \| resend \| smtp`) best-effort hậu commit qua `INTERNAL_NOTIFICATION_KEY`. |
+| **TV2** | `product-service`, `notification-service` | Database-per-service tách biệt (`product_db`, `notification_db`); Reservation nội bộ qua `INTERNAL_AUCTION_KEY` dùng `FOR UPDATE` + idempotent theo `auctionId` (partial unique `ProductImage_one_primary`); Upload ảnh Cloudinary theo Signed Direct Upload (`POST /api/uploads/cloudinary-signature`) không qua KrakenD; Consumer `lifecycle` kiểm tra `reservedAuctionId` & `aggregateVersion > lastAuctionVersion` chống event cũ/đảo thứ tự; Notification dedupe 2 lớp (`ProcessedEvent` + `UNIQUE(sourceEventId, userId, type)`), phát socket `/notifications` và gửi email đa provider (`disabled \| resend \| smtp`) best-effort hậu commit qua `INTERNAL_NOTIFICATION_KEY`. |
 | **TV3** | `order-service`, `payment-service` | Order tạo từ `auction.ended` (`ON CONFLICT ("auctionId") DO NOTHING`), chỉ buyer/seller được đọc, đối chiếu `buyerId`/`amount`/`currency` trước khi `PAID`; Payment tách `Payment` & `PaymentAttempt` (partial unique `PaymentAttempt_one_pending`), lấy giá từ `payment-context` ngoài transaction; hỗ trợ COD (Admin confirm) và VNPay (HMAC-SHA512 constant-time, GMT+7 ↔ UTC, IPN luôn trả HTTP 200, callback trễ & Outbox `payment.succeeded`). |
