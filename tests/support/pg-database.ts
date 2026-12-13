@@ -49,11 +49,13 @@ export async function cleanupRunData(
     hasPlatformProbe: boolean;
     hasIdempotencyRecord: boolean;
     hasProcessedEvent: boolean;
+    hasOutboxEvent: boolean;
   }>(`
     SELECT
       to_regclass('"PlatformProbe"') IS NOT NULL AS "hasPlatformProbe",
       to_regclass('"IdempotencyRecord"') IS NOT NULL AS "hasIdempotencyRecord",
-      to_regclass('"ProcessedEvent"') IS NOT NULL AS "hasProcessedEvent"
+      to_regclass('"ProcessedEvent"') IS NOT NULL AS "hasProcessedEvent",
+      to_regclass('"OutboxEvent"') IS NOT NULL AS "hasOutboxEvent"
   `);
   const tables = rows[0];
 
@@ -66,6 +68,11 @@ export async function cleanupRunData(
   if (tables.hasProcessedEvent)
     await pool.query(
       'DELETE FROM "ProcessedEvent" WHERE "eventId"=$1 OR position($1 in "consumerName") > 0',
+      [runId],
+    );
+  if (tables.hasOutboxEvent)
+    await pool.query(
+      'DELETE FROM "OutboxEvent" WHERE "aggregateId"=$1 OR ("envelope"->>\'correlationId\')=$1',
       [runId],
     );
 }

@@ -249,4 +249,56 @@ describe('ProductService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(products.replaceImages).toHaveBeenCalledTimes(1);
   });
+
+  it('trims title/description and rejects empty strings or empty PATCH payload', async () => {
+    await service.create('seller-a', {
+      categoryId: category.id,
+      title: '  Camera  ',
+      description: '  Film camera  ',
+    });
+    expect(products.create).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        title: 'Camera',
+        description: 'Film camera',
+      }),
+    );
+
+    await expect(
+      service.create('seller-a', {
+        categoryId: category.id,
+        title: '   ',
+        description: 'Film camera',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.create('seller-a', {
+        categoryId: category.id,
+        title: 'Camera',
+        description: '   ',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.update('product-id', 'seller-a', {}),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.update('product-id', 'seller-a', { title: '   ' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.update('product-id', 'seller-a', { description: '   ' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await service.update('product-id', 'seller-a', {
+      title: '  Updated Camera  ',
+      description: '  Mint  ',
+    });
+    expect(products.update).toHaveBeenCalledWith(tx, 'product-id', {
+      title: 'Updated Camera',
+      description: 'Mint',
+    });
+  });
 });

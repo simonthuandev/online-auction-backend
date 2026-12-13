@@ -155,18 +155,6 @@ describe('NotificationConsumer Unit Tests', () => {
       expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
     });
 
-    it('bỏ qua và không ghi DB khi là event demo', async () => {
-      const demoEvent = {
-        ...validBidPlacedEvent,
-        demo: { runId: randomUUID() },
-      };
-
-      const result = await consumer.handleBidPlaced(mockTx, demoEvent);
-
-      expect(result).toBeUndefined();
-      expect(mockTx.query).not.toHaveBeenCalled();
-    });
-
     it('ném lỗi và không swallow khi câu lệnh ghi DB bị lỗi', async () => {
       vi.mocked(mockTx.query).mockRejectedValueOnce(new Error('DATABASE_CONNECTION_LOST'));
 
@@ -447,19 +435,6 @@ describe('NotificationConsumer Unit Tests', () => {
 
       expect(mockTx.query).toHaveBeenCalledTimes(1);
       expect(callback).toBeUndefined();
-      expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
-    });
-
-    it('bỏ qua xử lý khi là demo event', async () => {
-      const demoEvent = {
-        ...validPaymentEvent,
-        demo: { runId: randomUUID() },
-      };
-
-      const result = await consumer.handlePaymentSucceeded(mockTx, demoEvent as any);
-
-      expect(result).toBeUndefined();
-      expect(mockTx.query).not.toHaveBeenCalled();
       expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
     });
 

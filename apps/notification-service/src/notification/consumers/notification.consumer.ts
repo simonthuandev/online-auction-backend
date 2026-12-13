@@ -28,10 +28,6 @@ export class NotificationConsumer {
     tx: Transaction,
     event: IntegrationEvent,
   ): Promise<(() => void) | void> {
-    if ((event as { demo?: unknown }).demo) {
-      return;
-    }
-
     const drafts = buildNotificationsFromBidPlaced(event);
     return this.persistAndDispatch(tx, event.eventId, drafts);
   }
@@ -44,10 +40,6 @@ export class NotificationConsumer {
     tx: Transaction,
     event: IntegrationEvent,
   ): Promise<(() => void) | void> {
-    if ((event as { demo?: unknown }).demo) {
-      return;
-    }
-
     const drafts = buildNotificationsFromAuctionEnded(event);
     return this.persistAndDispatch(tx, event.eventId, drafts);
   }
@@ -60,10 +52,6 @@ export class NotificationConsumer {
     tx: Transaction,
     event: IntegrationEvent,
   ): Promise<(() => void) | void> {
-    if ((event as { demo?: unknown }).demo) {
-      return;
-    }
-
     const drafts = buildNotificationsFromPaymentSucceeded(event);
     return this.persistAndDispatch(tx, event.eventId, drafts);
   }
