@@ -869,5 +869,97 @@ describe('AuthService & AuthController (Unit Tests)', () => {
         authService.loginWithGoogle({ idToken: 'valid-id-token' }),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('retries once in a fresh transaction when concurrent Google sign-in hits P2002', async () => {
+      const createdUser: User = {
+        ...sampleUser,
+        id: '10000000-0000-4000-8000-000000000101',
+        email: googleProfile.email,
+        name: googleProfile.name,
+        avatarUrl: googleProfile.avatarUrl,
+        password: null,
+        provider: 'GOOGLE',
+        googleId: googleProfile.googleId,
+        role: 'USER',
+        isEmailVerified: true,
+      };
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(createdUser);
+      mockPrisma.user.create.mockRejectedValueOnce({ code: 'P2002' });
+      mockPrisma.refreshToken.create.mockResolvedValue({} as RefreshToken);
+
+      const result = await authService.loginWithGoogle({
+        idToken: 'valid-id-token',
+      });
+
+      expect(result).toHaveProperty('accessToken');
+      expect(result).toHaveProperty('refreshToken');
+      expect(mockGoogleOAuth.authenticate).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.user.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries once and links googleId when concurrent local register hits P2002', async () => {
+      const racedLocalUser: User = {
+        ...sampleUser,
+        id: '10000000-0000-4000-8000-000000000102',
+        email: googleProfile.email,
+        role: 'USER',
+        provider: 'LOCAL',
+        password: '$2a$10$localHash',
+        googleId: null,
+        avatarUrl: null,
+        isEmailVerified: false,
+      };
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(racedLocalUser);
+      mockPrisma.user.create.mockRejectedValueOnce({ code: 'P2002' });
+      mockPrisma.user.update.mockResolvedValue({
+        ...racedLocalUser,
+        googleId: googleProfile.googleId,
+        avatarUrl: googleProfile.avatarUrl,
+        isEmailVerified: true,
+      });
+      mockPrisma.refreshToken.create.mockResolvedValue({} as RefreshToken);
+
+      const result = await authService.loginWithGoogle({
+        idToken: 'valid-id-token',
+      });
+
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: racedLocalUser.id },
+        data: {
+          googleId: googleProfile.googleId,
+          isEmailVerified: true,
+          avatarUrl: googleProfile.avatarUrl,
+        },
+      });
+      expect(result).toHaveProperty('accessToken');
+      expect(result).toHaveProperty('refreshToken');
+      expect(mockGoogleOAuth.authenticate).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(2);
+    });
+
+    it('rethrows non-P2002 database errors without retrying', async () => {
+      mockGoogleOAuth.authenticate.mockResolvedValue(googleProfile);
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      mockPrisma.user.create.mockRejectedValueOnce(
+        new Error('DB connection lost'),
+      );
+
+      await expect(
+        authService.loginWithGoogle({ idToken: 'valid-id-token' }),
+      ).rejects.toThrow('DB connection lost');
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    });
   });
 });
