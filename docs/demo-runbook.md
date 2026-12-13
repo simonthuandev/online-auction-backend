@@ -123,6 +123,34 @@ docker compose --env-file .local/.env.integration -p auction-verify-resilience d
 
 ---
 
+## Demo bổ sung — Google OAuth (`[EXT-01]`)
+
+### Chế độ mặc định (chưa cấu hình Google OAuth)
+- Khi `GOOGLE_CLIENT_ID` trong `.env` đang để trống:
+  - `GET /api/auth/google/url` và `POST /api/auth/google` đều trả `501 FEATURE_NOT_IMPLEMENTED` trước khi chạm DB.
+
+### Bật Google OAuth trên local
+Điền 3 biến vào `.env` (chỉ được inject vào `auth-service`):
+
+```env
+GOOGLE_CLIENT_ID=<client-id.apps.googleusercontent.com>
+GOOGLE_CLIENT_SECRET=<client-secret>
+GOOGLE_REDIRECT_URI=http://localhost:3000/auth/google/callback
+```
+
+Khởi động lại `auth-service` để nạp biến môi trường mới:
+
+```bash
+docker compose up -d auth-service
+```
+
+Kiểm chứng nhanh:
+1. Gọi `GET /api/auth/google/url` (hoặc truyền `?redirectUri=...&state=...`) → trả `200 { "url": "https://accounts.google.com/o/oauth2/v2/auth?..." }`.
+2. Gửi `POST /api/auth/google` với `{ "code": "<google_code>", "redirectUri": "http://localhost:3000/auth/google/callback" }` hoặc `{ "idToken": "<google_id_token>" }` → nhận cặp `{ accessToken, refreshToken }` chuẩn nền tảng.
+3. Thử đăng nhập Google bằng email của tài khoản Local có sẵn → tự động gắn `googleId`, giữ nguyên `password` & `role`; tài khoản tạo từ Google (`password = null`) sẽ nhận `409 Conflict` khi register Local và `401 Unauthorized` khi login bằng mật khẩu.
+
+---
+
 ## 5. Khung trình bày kiến trúc cho 3 thành viên
 
 | Thành viên | Service phụ trách | Điểm nhấn kiến trúc khi trình bày |

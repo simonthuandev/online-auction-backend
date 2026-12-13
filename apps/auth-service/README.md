@@ -29,6 +29,8 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/auth.json). Dev cung cấp `GE
 | `POST /api/auth/login` | `auth_post__api_auth_login` | public  | completed |
 | `POST /api/auth/refresh` | `auth_post__api_auth_refresh` | public  | completed |
 | `POST /api/auth/logout` | `auth_post__api_auth_logout` | public  | completed |
+| `GET /api/auth/google/url` | `auth_get__api_auth_google_url` | public  | implemented |
+| `POST /api/auth/google` | `auth_post__api_auth_google` | public  | implemented |
 | `GET /api/auth/me` | `auth_get__api_auth_me` | bearer  | implemented |
 | `PATCH /api/auth/me` | `auth_patch__api_auth_me` | bearer  | implemented |
 | `PATCH /api/admin/users/{id}/role` | `auth_patch__api_admin_users_id_role` | bearer ADMIN | implemented |
@@ -131,6 +133,61 @@ Response 200:
 }
 ```
 
+### Ví dụ API Google OAuth (`[EXT-01]`)
+
+> **Trạng thái mặc định:** Nếu chưa cấu hình `GOOGLE_CLIENT_ID` (hoặc thiếu `GOOGLE_CLIENT_SECRET` khi trao đổi `code`), cả 2 endpoint Google OAuth đều trả `501 FEATURE_NOT_IMPLEMENTED` trước khi chạm DB.
+
+#### 1. Lấy Google Authorization URL (`GET /api/auth/google/url`)
+Tham số query: `redirectUri` (bắt buộc nếu chưa đặt `GOOGLE_REDIRECT_URI`), `state` (tùy chọn).
+
+```http
+GET /api/auth/google/url?redirectUri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fgoogle%2Fcallback&state=xyz HTTP/1.1
+Host: localhost:8080
+```
+
+Response 200:
+```json
+{
+  "url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=...&redirect_uri=...&response_type=code&scope=openid+email+profile&prompt=select_account&state=xyz"
+}
+```
+
+#### 2. Đăng nhập bằng Google (`POST /api/auth/google`)
+Hỗ trợ **cả hai** phương thức:
+- **Authorization Code flow (Web):** `{ "code": "...", "redirectUri": "..." }` (đổi `code` lấy `id_token` qua Google Token Endpoint rồi xác thực chữ ký RS256 qua Google JWKS cache).
+- **ID Token flow (Mobile / One Tap):** `{ "idToken": "<google_id_token>" }` (xác thực trực tiếp chữ ký RS256 qua Google JWKS cache, `aud`, `iss`, `exp`, `email_verified: true`).
+
+```http
+POST /api/auth/google HTTP/1.1
+Host: localhost:8080
+Content-Type: application/json
+
+{
+  "code": "4/0AcvDMr...",
+  "redirectUri": "http://localhost:3000/auth/google/callback"
+}
+```
+
+Hoặc:
+```json
+{
+  "idToken": "eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiJ9..."
+}
+```
+
+Response 200:
+```json
+{
+  "accessToken": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImRldi1rZXktMSJ9...",
+  "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+```
+
+**Quy tắc liên kết tài khoản:**
+- **Local trước → Google sau:** Tự động gắn `googleId`, bật `isEmailVerified: true`, chỉ điền `avatarUrl` nếu trước đó là `null`, và **giữ nguyên `password` cùng `role`** (đăng nhập được bằng cả 2 cách).
+- **Google trước (`password = null`) → Register Local:** Trả `409 Conflict` nhắc người dùng đăng nhập bằng Google.
+- **Google trước (`password = null`) → Login Local bằng password:** Trả `401 Unauthorized` nhắc người dùng tiếp tục với Google.
+
 ### Ví dụ API Profile (`GET/PATCH /api/auth/me`)
 
 **Lấy thông tin cá nhân:**
@@ -231,7 +288,7 @@ Không tạo controller trùng route dispatcher. Có thể tự tổ chức doma
 
 ## Biến môi trường
 
-Service nhận `AUTH_DATABASE_URL`, `AUTH_PORT`, JWT public key/issuer/audience, RABBITMQ_URL, REDIS_URL, CORS_ORIGINS và PLATFORM_ADMIN_KEY. Auth nhận thêm private key/refresh secret. Auction/Product nhận INTERNAL_AUCTION_KEY; Payment/Order nhận INTERNAL_PAYMENT_KEY. Compose chỉ cấp credential cần thiết.
+Service nhận `AUTH_DATABASE_URL`, `AUTH_PORT`, JWT public key/issuer/audience, RABBITMQ_URL, REDIS_URL, CORS_ORIGINS và PLATFORM_ADMIN_KEY. Auth nhận thêm private key/refresh secret và các biến Google OAuth tùy chọn (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` — mặc định rỗng). Auction/Product nhận INTERNAL_AUCTION_KEY; Payment/Order nhận INTERNAL_PAYMENT_KEY. Compose chỉ cấp credential cần thiết.
 
 Host entrypoint dùng role riêng từ `AUTH_DB_USER/PASSWORD`; không copy secret vào code. Demo chỉ bật khi PLATFORM_DEMO_ENABLED=true và NODE_ENV khác production.
 
@@ -242,6 +299,7 @@ Host entrypoint dùng role riêng từ `AUTH_DB_USER/PASSWORD`; không copy secr
 ## Checklist nghiệp vụ cần làm
 
 - [x] Hoàn thiện profile và quản trị role.
+- [x] Hỗ trợ Google OAuth (`GET /api/auth/google/url`, `POST /api/auth/google`) và liên kết tài khoản Local/Google.
 - [x] Giữ rotation/reuse detection; không lưu refresh token thô.
 - [x] Test request hợp lệ/sai quyền/không tồn tại/conflict và response đúng contract.
 - [x] Test rollback, retry và event trùng nếu có consumer/producer.
