@@ -38,6 +38,7 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     PLATFORM_DEMO_ENABLED: 'true',
     NODE_ENV: 'development',
     SEED_PASSWORD: randomBytes(16).toString('hex'),
+    CLOUDINARY_FOLDER: 'online-auction',
   };
   const optionalEmptyKeys = [
     'VNPAY_TMN_CODE',
@@ -47,6 +48,9 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     'GOOGLE_CLIENT_ID',
     'GOOGLE_CLIENT_SECRET',
     'GOOGLE_REDIRECT_URI',
+    'CLOUDINARY_CLOUD_NAME',
+    'CLOUDINARY_API_KEY',
+    'CLOUDINARY_API_SECRET',
   ];
   const merged = { ...defaults, ...entries };
   for (const [k, v] of Object.entries(defaults)) if (!merged[k]) merged[k] = v;
