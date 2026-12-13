@@ -141,6 +141,19 @@ describe('contracts', () => {
     ).toBe(false);
     expect(check({ idToken: 'valid', unknownField: true })).toBe(false);
   });
+  it('accepts product or avatar upload purposes for Cloudinary signature', () => {
+    const doc = document('product');
+    const schema =
+      doc.paths['/api/uploads/cloudinary-signature'].post.requestBody!.content[
+        'application/json'
+      ].schema;
+    const check = validator(schema, doc);
+    expect(check({ purpose: 'product' })).toBe(true);
+    expect(check({ purpose: 'avatar' })).toBe(true);
+    expect(check({})).toBe(false);
+    expect(check({ purpose: 'invalid' })).toBe(false);
+    expect(check({ purpose: 'product', extra: true })).toBe(false);
+  });
   it('gives each consumer its own fan-out queue', () => {
     const queues = RMQ_BINDINGS.filter((x) =>
       x.bindings.some(
