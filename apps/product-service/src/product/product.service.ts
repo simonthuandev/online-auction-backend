@@ -54,6 +54,32 @@ function assertProductStatus(value: string): asserts value is ProductStatus {
     throw new BadRequestException('Invalid product status filter');
 }
 
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function normalizeListFilter(filter: {
+  categoryId?: string;
+  status?: string;
+  search?: string;
+}): ProductListFilter {
+  const trimmedCategoryId = filter.categoryId?.trim();
+  if (trimmedCategoryId && !uuidPattern.test(trimmedCategoryId)) {
+    throw new BadRequestException('Invalid categoryId filter');
+  }
+
+  const trimmedSearch = filter.search?.trim();
+  const normalizedFilter: ProductListFilter = {
+    categoryId: trimmedCategoryId || undefined,
+    search: trimmedSearch || undefined,
+  };
+  const trimmedStatus = filter.status?.trim();
+  if (trimmedStatus) {
+    assertProductStatus(trimmedStatus);
+    normalizedFilter.status = trimmedStatus;
+  }
+  return normalizedFilter;
+}
+
 @Injectable()
 export class ProductService {
   constructor(private readonly products: ProductRepository) {}
@@ -96,29 +122,32 @@ export class ProductService {
       search?: string;
     },
   ): Promise<ProductPage> {
-    const trimmedCategoryId = filter.categoryId?.trim();
-    if (trimmedCategoryId) {
-      const uuidPattern =
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-      if (!uuidPattern.test(trimmedCategoryId)) {
-        throw new BadRequestException('Invalid categoryId filter');
-      }
-    }
-
-    const trimmedSearch = filter.search?.trim();
-    const normalizedFilter: ProductListFilter = {
-      categoryId: trimmedCategoryId || undefined,
-      search: trimmedSearch || undefined,
-    };
-    const trimmedStatus = filter.status?.trim();
-    if (trimmedStatus) {
-      assertProductStatus(trimmedStatus);
-      normalizedFilter.status = trimmedStatus;
-    }
+    const normalizedFilter = normalizeListFilter(filter);
     if (normalizedFilter.status === 'DRAFT')
       return { items: [], page, pageSize, total: 0 };
 
     const result = await this.products.list(page, pageSize, normalizedFilter);
+    return toProductPage(result.items, page, pageSize, result.total);
+  }
+
+  async listBySeller(
+    sellerId: string | undefined,
+    page: number,
+    pageSize: number,
+    filter: {
+      categoryId?: string;
+      status?: string;
+      search?: string;
+    },
+  ): Promise<ProductPage> {
+    if (!sellerId) throw new ForbiddenException('Seller identity is required');
+    const normalizedFilter = normalizeListFilter(filter);
+    const result = await this.products.listBySeller(
+      sellerId,
+      page,
+      pageSize,
+      normalizedFilter,
+    );
     return toProductPage(result.items, page, pageSize, result.total);
   }
 

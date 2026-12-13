@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoryService } from '../category/category.service.js';
 import { ServiceHandlers } from '../service-handlers.js';
@@ -38,6 +39,7 @@ describe('Product HTTP handlers', () => {
   const categories = {};
   const products = {
     list: vi.fn(),
+    listBySeller: vi.fn(),
     create: vi.fn().mockResolvedValue({ id: 'product-id' }),
     findById: vi.fn(),
     update: vi.fn(),
@@ -69,6 +71,7 @@ describe('Product HTTP handlers', () => {
     expect(
       [
         'product_get__api_products',
+        'product_get__api_seller_products',
         'product_post__api_products',
         'product_get__api_products_id',
         'product_patch__api_products_id',
@@ -76,6 +79,50 @@ describe('Product HTTP handlers', () => {
         'product_put__internal_products_id_auction-reservation',
       ].every((operationId) => registered.has(operationId)),
     ).toBe(true);
+  });
+
+  it('delegates product_get__api_seller_products to products.listBySeller with authenticated sellerId', async () => {
+    const handler = registered.get('product_get__api_seller_products');
+    if (!handler)
+      throw new Error('Seller products list handler was not registered');
+
+    await handler({
+      params: {},
+      query: {
+        page: '2',
+        pageSize: '10',
+        categoryId: ' 11111111-1111-4111-8111-111111111111 ',
+        status: ' DRAFT ',
+        search: ' Leica ',
+      },
+      body: undefined,
+      principal: { sub: 'authenticated-seller-id', role: 'SELLER' },
+    });
+
+    expect(products.listBySeller).toHaveBeenCalledWith(
+      'authenticated-seller-id',
+      2,
+      10,
+      {
+        categoryId: '11111111-1111-4111-8111-111111111111',
+        status: 'DRAFT',
+        search: 'Leica',
+      },
+    );
+  });
+
+  it('throws UnauthorizedException for product_get__api_seller_products if principal is missing', async () => {
+    const handler = registered.get('product_get__api_seller_products');
+    if (!handler)
+      throw new Error('Seller products list handler was not registered');
+
+    await expect(
+      handler({
+        params: {},
+        query: {},
+        body: undefined,
+      }),
+    ).rejects.toThrow(UnauthorizedException);
   });
 
   it('uses the authenticated principal subject as the create sellerId', async () => {

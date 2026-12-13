@@ -179,6 +179,7 @@ export class AuctionCreateService {
             endTime: formatDate(row.endTime),
             status: 'INITIALIZING',
             version: 0,
+            leadingBidderId: null,
             winnerId: null,
             finalPrice: null,
           };

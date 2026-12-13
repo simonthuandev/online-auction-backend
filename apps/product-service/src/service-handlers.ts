@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { HttpHandlers, EventHandlers } from '@app/common';
 import {
   CategoryService,
@@ -56,25 +56,21 @@ export class ServiceHandlers implements OnModuleInit {
       this.products.list(
         Number(request.query.page ?? 1),
         Number(request.query.pageSize ?? 20),
-        {
-          categoryId:
-            typeof request.query.categoryId === 'string' &&
-            request.query.categoryId.trim().length > 0
-              ? request.query.categoryId.trim()
-              : undefined,
-          status:
-            typeof request.query.status === 'string' &&
-            request.query.status.trim().length > 0
-              ? request.query.status.trim()
-              : undefined,
-          search:
-            typeof request.query.search === 'string' &&
-            request.query.search.trim().length > 0
-              ? request.query.search.trim()
-              : undefined,
-        },
+        parseProductQueryFilter(request.query),
       ),
     );
+    this.http.register('product_get__api_seller_products', async (request) => {
+      const sellerId = request.principal?.sub;
+      if (!sellerId) {
+        throw new UnauthorizedException('Unauthenticated');
+      }
+      return this.products.listBySeller(
+        sellerId,
+        Number(request.query.page ?? 1),
+        Number(request.query.pageSize ?? 20),
+        parseProductQueryFilter(request.query),
+      );
+    });
     this.http.register('product_post__api_products', async (request) =>
       this.products.create(
         request.principal?.sub,
@@ -112,4 +108,22 @@ export class ServiceHandlers implements OnModuleInit {
       this.lifecycle.handleAuctionEnded(tx, event),
     );
   }
+}
+
+function trimQueryString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0
+    ? value.trim()
+    : undefined;
+}
+
+function parseProductQueryFilter(query?: {
+  categoryId?: unknown;
+  status?: unknown;
+  search?: unknown;
+}) {
+  return {
+    categoryId: trimQueryString(query?.categoryId),
+    status: trimQueryString(query?.status),
+    search: trimQueryString(query?.search),
+  };
 }

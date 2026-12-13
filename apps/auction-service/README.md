@@ -26,6 +26,7 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/auction.json). Dev cung cấp 
 | `GET /api/auction/health` | `auction_get__api_auction_health` | public  | completed |
 | `GET /internal/auction/dependencies` | `auction_get__internal_auction_dependencies` | internal  | completed |
 | `GET /api/auctions` | `auction_get__api_auctions` | public  | implemented |
+| `GET /api/seller/auctions` | `auction_get__api_seller_auctions` | bearer SELLER | implemented |
 | `POST /api/auctions` | `auction_post__api_auctions` | bearer SELLER | implemented |
 | `GET /api/auctions/{id}` | `auction_get__api_auctions_id` | public  | implemented |
 | `GET /api/auctions/{id}/bids` | `auction_get__api_auctions_id_bids` | public  | implemented |
@@ -61,6 +62,7 @@ Response 200:
       "endTime": "2026-11-12T10:00:00.000Z",
       "status": "ACTIVE",
       "version": 3,
+      "leadingBidderId": "10000000-0000-4000-8000-000000000003",
       "winnerId": null,
       "finalPrice": null
     }
@@ -95,6 +97,7 @@ Response 200:
   "endTime": "2026-11-12T10:00:00.000Z",
   "status": "ACTIVE",
   "version": 3,
+  "leadingBidderId": "10000000-0000-4000-8000-000000000003",
   "winnerId": null,
   "finalPrice": null
 }
@@ -124,6 +127,15 @@ Response 200:
   "pageSize": 20,
   "total": 1
 }
+```
+
+#### 4. Danh sách Auction của Seller (`GET /api/seller/auctions`)
+Route yêu cầu Bearer token với role `SELLER`. Lọc theo `sellerId = request.principal.sub`, trả về **tất cả** trạng thái của seller (bao gồm cả `INITIALIZING` và `CANCELLED` vốn bị ẩn ở route public). Hỗ trợ query params `page`, `pageSize`, `status` (mọi giá trị `AuctionStatus` hợp lệ; sai enum trả `400`) và `search` (theo `productTitle`).
+
+```http
+GET /api/seller/auctions?page=1&pageSize=20&status=INITIALIZING HTTP/1.1
+Host: localhost:8080
+Authorization: Bearer <sellerAccessToken>
 ```
 
 ### Ví dụ API Tạo Auction & Worker Reservation (`[AUC-02]`)
@@ -163,6 +175,7 @@ Response 202:
   "endTime": "2026-11-14T10:00:00.000Z",
   "status": "INITIALIZING",
   "version": 0,
+  "leadingBidderId": null,
   "winnerId": null,
   "finalPrice": null
 }

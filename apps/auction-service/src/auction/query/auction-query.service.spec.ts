@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import {
   AuctionQueryService,
   mapAuction,
@@ -63,6 +67,7 @@ describe('AuctionQueryService (Unit Tests)', () => {
     status: AuctionStatus.INITIALIZING,
     productTitle: null,
     productThumbnail: null,
+    leadingBidderId: null,
     version: 0,
   };
 
@@ -143,6 +148,7 @@ describe('AuctionQueryService (Unit Tests)', () => {
         endTime: '2026-11-12T10:00:00.000Z',
         status: AuctionStatus.ACTIVE,
         version: 3,
+        leadingBidderId: sampleAuction.leadingBidderId,
         winnerId: null,
         finalPrice: null,
       });
@@ -150,7 +156,6 @@ describe('AuctionQueryService (Unit Tests)', () => {
       // Assert internal / non-contract fields are NOT present
       expect((dto as Record<string, unknown>).initializationRequest).toBeUndefined();
       expect((dto as Record<string, unknown>).initializationError).toBeUndefined();
-      expect((dto as Record<string, unknown>).leadingBidderId).toBeUndefined();
       expect((dto as Record<string, unknown>).createdAt).toBeUndefined();
       expect((dto as Record<string, unknown>).updatedAt).toBeUndefined();
     });
@@ -163,11 +168,12 @@ describe('AuctionQueryService (Unit Tests)', () => {
       expect(dto.status).toBe(AuctionStatus.ENDED);
     });
 
-    it('mapAuction handles null productTitle, productThumbnail, and winnerId', () => {
+    it('mapAuction handles null productTitle, productThumbnail, leadingBidderId, and winnerId', () => {
       const dto = mapAuction(sampleInitializingAuction);
 
       expect(dto.productTitle).toBeNull();
       expect(dto.productThumbnail).toBeNull();
+      expect(dto.leadingBidderId).toBeNull();
       expect(dto.winnerId).toBeNull();
       expect(dto.finalPrice).toBeNull();
     });
@@ -355,6 +361,117 @@ describe('AuctionQueryService (Unit Tests)', () => {
     });
   });
 
+  describe('listSellerAuctions', () => {
+    const sellerId = sampleAuction.sellerId;
+
+    it('filters by sellerId and includes INITIALIZING and CANCELLED statuses by default', async () => {
+      mockPrisma.auction.count.mockResolvedValue(3);
+      mockPrisma.auction.findMany.mockResolvedValue([
+        sampleInitializingAuction,
+        sampleCancelledAuction,
+        sampleAuction,
+      ]);
+
+      const result = await service.listSellerAuctions(sellerId, {});
+
+      expect(mockPrisma.auction.count).toHaveBeenCalledWith({
+        where: { sellerId },
+      });
+      expect(mockPrisma.auction.findMany).toHaveBeenCalledWith({
+        where: { sellerId },
+        skip: 0,
+        take: 20,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+      expect(result.total).toBe(3);
+      expect(result.items.map((item) => item.status)).toEqual([
+        AuctionStatus.INITIALIZING,
+        AuctionStatus.CANCELLED,
+        AuctionStatus.ACTIVE,
+      ]);
+      expect(result.items[0].leadingBidderId).toBeNull();
+      expect(result.items[2].leadingBidderId).toBe(sampleAuction.leadingBidderId);
+    });
+
+    it.each([
+      AuctionStatus.INITIALIZING,
+      AuctionStatus.CANCELLED,
+      AuctionStatus.ACTIVE,
+    ])('filters seller auctions by status %s', async (status) => {
+      mockPrisma.auction.count.mockResolvedValue(1);
+      mockPrisma.auction.findMany.mockResolvedValue([sampleAuction]);
+
+      await service.listSellerAuctions(sellerId, { status });
+
+      expect(mockPrisma.auction.count).toHaveBeenCalledWith({
+        where: { sellerId, status },
+      });
+      expect(mockPrisma.auction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { sellerId, status },
+        }),
+      );
+    });
+
+    it('throws BadRequestException (400) for invalid status', async () => {
+      await expect(
+        service.listSellerAuctions(sellerId, { status: 'UNKNOWN_STATUS' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.listSellerAuctions(sellerId, { status: 'active' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockPrisma.auction.count).not.toHaveBeenCalled();
+    });
+
+    it('filters by trimmed search keyword scoped to sellerId and ignores whitespace', async () => {
+      mockPrisma.auction.count.mockResolvedValue(1);
+      mockPrisma.auction.findMany.mockResolvedValue([sampleAuction]);
+
+      await service.listSellerAuctions(sellerId, { search: '  Vintage  ' });
+
+      expect(mockPrisma.auction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            sellerId,
+            productTitle: {
+              contains: 'Vintage',
+              mode: 'insensitive',
+            },
+          },
+        }),
+      );
+
+      await service.listSellerAuctions(sellerId, { search: '   ' });
+      expect(mockPrisma.auction.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { sellerId },
+        }),
+      );
+    });
+
+    it('applies custom pagination and clamps bounds', async () => {
+      mockPrisma.auction.count.mockResolvedValue(25);
+      mockPrisma.auction.findMany.mockResolvedValue([sampleAuction]);
+
+      const result = await service.listSellerAuctions(sellerId, {
+        page: 2,
+        pageSize: 500,
+      });
+
+      expect(mockPrisma.auction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { sellerId },
+          skip: 100,
+          take: 100,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+      );
+      expect(result.page).toBe(2);
+      expect(result.pageSize).toBe(100);
+      expect(result.total).toBe(25);
+    });
+  });
+
   describe('getAuctionById', () => {
     it('returns auction by id for ACTIVE status', async () => {
       mockPrisma.auction.findUnique.mockResolvedValue(sampleAuction);
@@ -475,11 +592,45 @@ describe('AuctionQueryService (Unit Tests)', () => {
       handlers.onModuleInit();
     });
 
-    it('registers all 3 auction query operationIds', () => {
+    it('registers all 4 auction query operationIds', () => {
       expect(registeredHandlers.has('auction_get__api_auctions')).toBe(true);
+      expect(registeredHandlers.has('auction_get__api_seller_auctions')).toBe(
+        true,
+      );
       expect(registeredHandlers.has('auction_get__api_auctions_id')).toBe(true);
       expect(registeredHandlers.has('auction_get__api_auctions_id_bids')).toBe(
         true,
+      );
+    });
+
+    it('delegates auction_get__api_seller_auctions to listSellerAuctions with principal sub', async () => {
+      const sellerListSpy = vi
+        .spyOn(service, 'listSellerAuctions')
+        .mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 });
+
+      const handler = registeredHandlers.get(
+        'auction_get__api_seller_auctions',
+      )!;
+      const result = await handler({
+        principal: { sub: sampleAuction.sellerId, role: 'SELLER' },
+        query: { status: 'INITIALIZING', page: 2, search: 'Watch' },
+      });
+
+      expect(sellerListSpy).toHaveBeenCalledWith(sampleAuction.sellerId, {
+        status: 'INITIALIZING',
+        page: 2,
+        search: 'Watch',
+      });
+      expect(result).toEqual({ items: [], page: 1, pageSize: 20, total: 0 });
+    });
+
+    it('throws UnauthorizedException for auction_get__api_seller_auctions if principal is missing', async () => {
+      const handler = registeredHandlers.get(
+        'auction_get__api_seller_auctions',
+      )!;
+
+      await expect(handler({ query: {} })).rejects.toThrow(
+        UnauthorizedException,
       );
     });
 
