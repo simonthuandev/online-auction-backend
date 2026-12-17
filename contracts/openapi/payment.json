@@ -796,6 +796,30 @@
               "string",
               "null"
             ]
+          },
+          "paymentMethod": {
+            "anyOf": [
+              {
+                "enum": [
+                  "COD",
+                  "VNPAY"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
