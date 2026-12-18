@@ -84,6 +84,18 @@ export class ServiceHandlers implements OnModuleInit {
       },
     );
 
+    // [GET] /api/admin/payments/cod
+    this.http.register(
+      'payment_get__api_admin_payments_cod',
+      async (request) => {
+        const principal = request.principal!;
+        return this.codService.listCodPayments(
+          (request.query || {}) as Record<string, unknown>,
+          principal,
+        );
+      },
+    );
+
     // [GET] /api/payments/vnpay/ipn (PAY-04)
     this.http.register(
       'payment_get__api_payments_vnpay_ipn',

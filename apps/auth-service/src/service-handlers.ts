@@ -64,6 +64,21 @@ export class ServiceHandlers implements OnModuleInit {
     });
 
     this.http.register(
+      'auth_get__api_admin_users',
+      async (request: AuthRequest) => {
+        const adminId = request.principal?.sub;
+        const role = request.principal?.role;
+        if (!adminId) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        if (role !== 'ADMIN') {
+          throw new ForbiddenException('Admin access required');
+        }
+        return this.users.listUsers(request.query || {});
+      },
+    );
+
+    this.http.register(
       'auth_patch__api_admin_users_id_role',
       async (request: AuthRequest) => {
         const adminId = request.principal?.sub;
@@ -79,6 +94,23 @@ export class ServiceHandlers implements OnModuleInit {
           role: 'USER' | 'SELLER' | 'ADMIN';
         };
         return this.users.updateUserRole(adminId, targetUserId, newRole);
+      },
+    );
+
+    this.http.register(
+      'auth_patch__api_admin_users_id_status',
+      async (request: AuthRequest) => {
+        const adminId = request.principal?.sub;
+        const role = request.principal?.role;
+        if (!adminId) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        if (role !== 'ADMIN') {
+          throw new ForbiddenException('Admin access required');
+        }
+        const targetUserId = String(request.params.id);
+        const { isActive } = (request.body || {}) as { isActive: boolean };
+        return this.users.updateUserStatus(adminId, targetUserId, isActive);
       },
     );
 

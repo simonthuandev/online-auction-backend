@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import {
+    BadRequestException,
     ForbiddenException,
     NotFoundException,
     ConflictException,
@@ -175,5 +176,67 @@ describe('CodService', () => {
         expect(executedSqls.some((s) => s.includes('UPDATE "PaymentAttempt"'))).toBe(true);
         expect(executedSqls.some((s) => s.includes('UPDATE "Payment"'))).toBe(true);
         expect(executedSqls.some((s) => s.includes('INSERT INTO "OutboxEvent"'))).toBe(true);
+    });
+
+    describe('listCodPayments', () => {
+        it('throws ForbiddenException (403) when user is not ADMIN', async () => {
+            await expect(
+                service.listCodPayments({ page: 1, pageSize: 20 }, mockUser),
+            ).rejects.toBeInstanceOf(ForbiddenException);
+        });
+
+        it('throws BadRequestException (400) when status filter is invalid', async () => {
+            await expect(
+                service.listCodPayments({ status: 'UNKNOWN' }, mockAdmin),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        });
+
+        it('lazy-expires overdue COD attempts and returns paginated formatted COD items', async () => {
+            mockDb.execute = vi.fn().mockResolvedValue(undefined);
+            mockDb.query = vi
+                .fn()
+                .mockResolvedValueOnce([
+                    {
+                        id: paymentId,
+                        orderId,
+                        userId,
+                        amount: '1500000.00',
+                        currency: 'VND',
+                        status: 'PENDING',
+                        expiresAt: '2026-12-25T10:00:00.000Z',
+                        paidAt: null,
+                        createdAt: '2026-12-18T10:00:00.000Z',
+                    },
+                ])
+                .mockResolvedValueOnce([{ total: 1 }]);
+
+            const result = await service.listCodPayments(
+                { page: '2', pageSize: '15', status: 'PENDING', search: orderId.slice(0, 8) },
+                mockAdmin,
+            );
+
+            expect(mockDb.execute).toHaveBeenCalledTimes(1);
+            expect(mockDb.execute.mock.calls[0][0]).toContain('UPDATE "PaymentAttempt"');
+            expect(mockDb.query).toHaveBeenCalledTimes(2);
+            expect(result).toEqual({
+                items: [
+                    {
+                        id: paymentId,
+                        orderId,
+                        userId,
+                        amount: '1500000',
+                        currency: 'VND',
+                        status: 'PENDING',
+                        paymentMethod: 'COD',
+                        expiresAt: '2026-12-25T10:00:00.000Z',
+                        paidAt: null,
+                        createdAt: '2026-12-18T10:00:00.000Z',
+                    },
+                ],
+                page: 2,
+                pageSize: 15,
+                total: 1,
+            });
+        });
     });
 });
