@@ -30,9 +30,19 @@ export type ProductRecord = Prisma.ProductGetPayload<{
 
 export type ProductTransaction = Prisma.TransactionClient;
 
+export type ProductSortOption =
+  | 'newest'
+  | 'oldest'
+  | 'title_asc'
+  | 'title_desc';
+
 export type ProductListFilter = {
   categoryId?: string;
   status?: ProductStatus;
+  statuses?: ProductStatus[];
+  condition?: ProductCondition;
+  hasAppraisal?: boolean;
+  sort?: ProductSortOption;
   search?: string;
   sellerId?: string;
 };
@@ -163,13 +173,21 @@ export class ProductRepository {
     pageSize: number,
     filter: ProductListFilter,
   ): Promise<{ items: ProductRecord[]; total: number }> {
+    const statusWhere: Prisma.ProductWhereInput =
+      filter.statuses && filter.statuses.length > 0
+        ? { status: { in: filter.statuses } }
+        : filter.status !== undefined
+          ? { status: filter.status }
+          : { status: { not: 'DRAFT' } };
+
     return this.listWhere(
       {
-        status: filter.status ?? { not: 'DRAFT' },
+        ...statusWhere,
         ...this.buildCommonFilter(filter),
       },
       page,
       pageSize,
+      this.resolveOrderBy(filter.sort),
     );
   }
 
@@ -179,15 +197,39 @@ export class ProductRepository {
     pageSize: number,
     filter: ProductListFilter,
   ): Promise<{ items: ProductRecord[]; total: number }> {
+    const statusWhere: Prisma.ProductWhereInput =
+      filter.statuses && filter.statuses.length > 0
+        ? { status: { in: filter.statuses } }
+        : filter.status !== undefined
+          ? { status: filter.status }
+          : {};
+
     return this.listWhere(
       {
         sellerId,
-        ...(filter.status !== undefined ? { status: filter.status } : {}),
+        ...statusWhere,
         ...this.buildCommonFilter(filter),
       },
       page,
       pageSize,
+      this.resolveOrderBy(filter.sort),
     );
+  }
+
+  private resolveOrderBy(
+    sort?: ProductSortOption,
+  ): Prisma.ProductOrderByWithRelationInput[] {
+    switch (sort) {
+      case 'oldest':
+        return [{ createdAt: 'asc' }, { id: 'asc' }];
+      case 'title_asc':
+        return [{ title: 'asc' }, { id: 'asc' }];
+      case 'title_desc':
+        return [{ title: 'desc' }, { id: 'asc' }];
+      case 'newest':
+      default:
+        return [{ createdAt: 'desc' }, { id: 'asc' }];
+    }
   }
 
   private buildCommonFilter(
@@ -198,6 +240,14 @@ export class ProductRepository {
       ...(filter.categoryId !== undefined
         ? { categoryId: filter.categoryId }
         : {}),
+      ...(filter.condition !== undefined
+        ? { condition: filter.condition }
+        : {}),
+      ...(filter.hasAppraisal === true
+        ? { appraisal: { not: Prisma.DbNull } }
+        : filter.hasAppraisal === false
+          ? { appraisal: { equals: Prisma.DbNull } }
+          : {}),
       ...(filter.search
         ? {
             OR: [
@@ -218,12 +268,13 @@ export class ProductRepository {
     where: Prisma.ProductWhereInput,
     page: number,
     pageSize: number,
+    orderBy: Prisma.ProductOrderByWithRelationInput[],
   ): Promise<{ items: ProductRecord[]; total: number }> {
     const [items, total] = await Promise.all([
       this.prisma.product.findMany({
         where,
         select: productSelect,
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

@@ -136,12 +136,21 @@ function parseProductQueryFilter(query?: {
   status?: unknown;
   search?: unknown;
   sellerId?: unknown;
+  condition?: unknown;
+  hasAppraisal?: unknown;
+  sort?: unknown;
 }) {
   const sellerId = trimQueryString(query?.sellerId);
+  const condition = trimQueryString(query?.condition);
+  const hasAppraisal = trimQueryString(query?.hasAppraisal);
+  const sort = trimQueryString(query?.sort);
   return {
     categoryId: trimQueryString(query?.categoryId),
     status: trimQueryString(query?.status),
     search: trimQueryString(query?.search),
     ...(sellerId !== undefined ? { sellerId } : {}),
+    ...(condition !== undefined ? { condition } : {}),
+    ...(hasAppraisal !== undefined ? { hasAppraisal } : {}),
+    ...(sort !== undefined ? { sort } : {}),
   };
 }

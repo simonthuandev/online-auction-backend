@@ -163,6 +163,9 @@ describe('Product HTTP handlers', () => {
         page: '1',
         pageSize: '12',
         sellerId: ' 22222222-2222-4222-8222-222222222222 ',
+        condition: 'USED',
+        hasAppraisal: 'true',
+        sort: 'oldest',
       },
       body: undefined,
     });
@@ -172,6 +175,9 @@ describe('Product HTTP handlers', () => {
       status: undefined,
       search: undefined,
       sellerId: '22222222-2222-4222-8222-222222222222',
+      condition: 'USED',
+      hasAppraisal: 'true',
+      sort: 'oldest',
     });
   });
 
