@@ -20,6 +20,7 @@ model Auction {
   id String @id @default(uuid())
   productId String
   sellerId String
+  categoryId String?
   productTitle String?
   productThumbnail String?
   startingPrice Decimal @db.Decimal(18,2)
@@ -40,6 +41,7 @@ model Auction {
   updatedAt DateTime @updatedAt
   @@index([status, endTime])
   @@index([status, startTime])
+  @@index([categoryId, status])
   @@index([sellerId, createdAt])
   @@index([productId, createdAt])
 }
