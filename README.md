@@ -172,6 +172,7 @@ Socket server nằm trong Auction và Notification, **không có container socke
 
 ## Hợp đồng và chia việc
 
+- Phần AI: [Bản chốt hợp đồng D01](docs/D01_CONTRACT_DECISIONS.md) và [Sheet nhiệm vụ](Task_Plan_AI.xlsx).
 - [Hướng dẫn nhận việc](docs/platform-handover.md)
 - [Kịch bản chạy demo (Runbook)](docs/demo-runbook.md)
 - [Thiết kế dữ liệu](docs/data-model.md)

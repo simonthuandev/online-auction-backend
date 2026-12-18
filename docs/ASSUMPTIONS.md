@@ -1,0 +1,11 @@
+# Giả định của kế hoạch AI
+
+- Repo triển khai và nguồn chuẩn của hợp đồng là `online-auction-backend`. Bản chốt đã đối chiếu `main:aeba80c`. Khi nhận việc, dùng repo backend chính và bản chốt D01 đi kèm.
+- Nguồn yêu cầu là bản mô tả đồ án do người dùng đính kèm. Hai tài liệu được dẫn tên `DO_AN_THONG_MINH.md` và `BAO_CAO_DO_AN_ONLINE_AUCTION.md` chưa có trong repo hoặc tệp đính kèm đã kiểm tra. D1 đối chiếu và cập nhật tiêu chí nếu nhóm bổ sung hai bản này.
+- D1 chưa có ngày lịch. Nhập ngày vào `Tổng quan!B4`. D1–D12 là 12 ngày liên tiếp, mỗi người mặc định 6 giờ/ngày. Đóng băng code từ đầu D11. Tính tiến độ theo số task có trạng thái Done.
+- Thuận phụ trách gian lận, Khoa phụ trách gợi ý, Tuấn phụ trách tích hợp. Việc tùy chọn trong danh sách cắt giảm chỉ đưa vào lịch khi nhóm còn công suất. Quy mô và ngưỡng đo p95 được chốt trước khi đo.
+- Chưa có `data/uci_shill_bidding.csv`. Các task cần dữ liệu thật đang Blocked. Thuận có thể làm phần projection, luật và simulator trước. Người dùng cần cung cấp CSV UCI đúng đường dẫn để mở lại các task bị chặn.
+- Mô tả đính kèm yêu cầu E1–E5 nhưng chưa định nghĩa từng thí nghiệm. Workbook đề xuất E1 baseline LR, E2 Random Forest, E3 LightGBM, E4 chọn ngưỡng và giải thích, E5 đánh giá trên simulator theo kịch bản. Đối chiếu lại khi có tài liệu thiết kế chính.
+- Dùng `PENDING` trong cửa sổ 24 giờ và `ACTIVE` chưa hết hạn. Trang demo gửi `view`/`watch`. Fallback tận dụng `categoryId` và bộ sắp xếp mới của Auction REST. Phiên cũ có thể thiếu `categoryId`, khi đó lấy từ Product REST. Cache tách theo UUID người dùng và áp dụng lại điều kiện đủ chuẩn trước khi trả.
+- Chạy mô hình realtime chỉ với đặc trưng có sẵn tại mốc chấm, với lịch sử trước phiên đang chấm. Tầng sau phiên phải ghi nhận rõ mốc dữ liệu. Cần đối chiếu khả năng tái tạo đặc trưng UCI trên runtime trước khi dùng artifact cho dữ liệu thật. Chỉ huấn luyện lại từ nhãn admin đã duyệt và phiên xác minh đã có giao dịch thật.
+- `Task_Plan_AI.xlsx` là kế hoạch thực hiện để nhóm cập nhật. Khi nhận việc, tạo `feat/<ID>`, commit `[<ID>] mô tả`, ghi cách chạy test trong PR và gắn PR/bằng chứng vào dòng task. Các chỉ số thực nghiệm chỉ đến từ lần chạy thật, lưu CSV kèm seed, commit hash và cấu hình cần để tái lập.
