@@ -301,6 +301,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "sellerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ]
       },
@@ -760,6 +768,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "sellerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ]
       },
@@ -898,6 +914,23 @@
                   "status": {
                     "enum": [
                       "DRAFT"
+                    ]
+                  },
+                  "specifications": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "items": {
+                      "$ref": "#/components/schemas/ProductSpecification"
+                    }
+                  },
+                  "appraisal": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ProductAppraisal"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -1150,6 +1183,23 @@
                     "enum": [
                       "DRAFT",
                       "READY"
+                    ]
+                  },
+                  "specifications": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "items": {
+                      "$ref": "#/components/schemas/ProductSpecification"
+                    }
+                  },
+                  "appraisal": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ProductAppraisal"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -1716,6 +1766,61 @@
         ],
         "additionalProperties": false
       },
+      "ProductSpecification": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "ProductAppraisal": {
+        "type": "object",
+        "properties": {
+          "documentUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 150
+          },
+          "issuer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 150
+          },
+          "issuedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "documentUrl"
+        ],
+        "additionalProperties": false
+      },
       "Product": {
         "type": "object",
         "properties": {
@@ -1775,6 +1880,23 @@
               ],
               "additionalProperties": false
             }
+          },
+          "specifications": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "$ref": "#/components/schemas/ProductSpecification"
+            }
+          },
+          "appraisal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductAppraisal"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

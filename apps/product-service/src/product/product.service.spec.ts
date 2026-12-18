@@ -369,4 +369,73 @@ describe('ProductService', () => {
       service.listBySeller('seller-a', 1, 20, { status: 'INVALID' }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it('validates and maps specifications and optional appraisal document', async () => {
+    const specs = [
+      { label: 'Đường kính', value: '41 mm' },
+      { label: 'Bộ máy', value: 'Calibre 3235' },
+    ];
+    const appraisal = {
+      documentUrl: 'https://drive.google.com/file/d/abc123/view',
+      title: 'Biên bản VN-2026',
+      issuer: 'Viện Ngọc học',
+      issuedAt: '2026-05-01',
+    };
+    products.create.mockResolvedValueOnce({
+      ...product,
+      specifications: specs,
+      appraisal,
+    } as unknown as ProductRecord);
+
+    const created = await service.create('seller-a', {
+      categoryId: category.id,
+      title: 'Rolex Submariner',
+      description: '## Chi tiết\nChính hãng',
+      specifications: [{ label: ' Đường kính ', value: ' 41 mm ' }, specs[1]],
+      appraisal: {
+        documentUrl: ' https://drive.google.com/file/d/abc123/view ',
+        title: ' Biên bản VN-2026 ',
+        issuer: ' Viện Ngọc học ',
+        issuedAt: ' 2026-05-01 ',
+      },
+    });
+
+    expect(created.specifications).toEqual(specs);
+    expect(created.appraisal).toEqual(appraisal);
+
+    await expect(
+      service.create('seller-a', {
+        categoryId: category.id,
+        title: 'Bad URL',
+        description: 'Desc',
+        appraisal: { documentUrl: 'javascript:alert(1)' },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.create('seller-a', {
+        categoryId: category.id,
+        title: 'Too many specs',
+        description: 'Desc',
+        specifications: Array.from({ length: 31 }, (_, i) => ({
+          label: `Key ${i}`,
+          value: `Val ${i}`,
+        })),
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('validates sellerId filter on public product list', async () => {
+    const validSellerId = '11111111-1111-4111-8111-111111111111';
+    await service.list(1, 12, { sellerId: ` ${validSellerId} ` });
+    expect(products.list).toHaveBeenCalledWith(1, 12, {
+      categoryId: undefined,
+      search: undefined,
+      sellerId: validSellerId,
+    });
+
+    await expect(
+      service.list(1, 12, { sellerId: 'bad-uuid' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

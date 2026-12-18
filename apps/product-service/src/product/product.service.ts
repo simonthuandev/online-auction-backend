@@ -5,10 +5,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client/product/index.js';
 import type {
   CreateProductInput,
+  ProductAppraisal,
   ProductImageInput,
   ProductPage,
+  ProductSpecification,
   ProductStatus,
   UpdateProductInput,
 } from './product.dto.js';
@@ -61,16 +64,23 @@ function normalizeListFilter(filter: {
   categoryId?: string;
   status?: string;
   search?: string;
+  sellerId?: string;
 }): ProductListFilter {
   const trimmedCategoryId = filter.categoryId?.trim();
   if (trimmedCategoryId && !uuidPattern.test(trimmedCategoryId)) {
     throw new BadRequestException('Invalid categoryId filter');
   }
 
+  const trimmedSellerId = filter.sellerId?.trim();
+  if (trimmedSellerId && !uuidPattern.test(trimmedSellerId)) {
+    throw new BadRequestException('Invalid sellerId filter');
+  }
+
   const trimmedSearch = filter.search?.trim();
   const normalizedFilter: ProductListFilter = {
     categoryId: trimmedCategoryId || undefined,
     search: trimmedSearch || undefined,
+    ...(trimmedSellerId ? { sellerId: trimmedSellerId } : {}),
   };
   const trimmedStatus = filter.status?.trim();
   if (trimmedStatus) {
@@ -78,6 +88,99 @@ function normalizeListFilter(filter: {
     normalizedFilter.status = trimmedStatus;
   }
   return normalizedFilter;
+}
+
+const MAX_SPECIFICATIONS = 30;
+
+function normalizeSpecifications(
+  raw: ProductSpecification[] | undefined,
+): ProductSpecification[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) {
+    throw new BadRequestException('specifications must be an array');
+  }
+  if (raw.length > MAX_SPECIFICATIONS) {
+    throw new BadRequestException(
+      `At most ${MAX_SPECIFICATIONS} specifications are allowed`,
+    );
+  }
+  return raw.map((item, idx) => {
+    if (!item || typeof item !== 'object') {
+      throw new BadRequestException(
+        `Specification #${idx + 1} must be an object`,
+      );
+    }
+    const label = typeof item.label === 'string' ? item.label.trim() : '';
+    const value = typeof item.value === 'string' ? item.value.trim() : '';
+    if (!label || label.length > 100) {
+      throw new BadRequestException(
+        `Specification #${idx + 1} label must be 1..100 characters`,
+      );
+    }
+    if (!value || value.length > 300) {
+      throw new BadRequestException(
+        `Specification #${idx + 1} value must be 1..300 characters`,
+      );
+    }
+    return { label, value };
+  });
+}
+
+function normalizeOptionalAppraisalText(
+  value: unknown,
+  field: string,
+  maxLength: number,
+): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`appraisal.${field} must be a string`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > maxLength) {
+    throw new BadRequestException(
+      `appraisal.${field} must be at most ${maxLength} characters`,
+    );
+  }
+  return trimmed;
+}
+
+function normalizeAppraisal(
+  raw: ProductAppraisal | null | undefined,
+): ProductAppraisal | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new BadRequestException('appraisal must be an object or null');
+  }
+
+  const rawUrl =
+    typeof raw.documentUrl === 'string' ? raw.documentUrl.trim() : '';
+  if (!rawUrl || rawUrl.length > 2048) {
+    throw new BadRequestException(
+      'appraisal.documentUrl must be a non-empty URL (max 2048 characters)',
+    );
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    throw new BadRequestException(
+      'appraisal.documentUrl must be a valid http or https URL',
+    );
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new BadRequestException(
+      'appraisal.documentUrl must use http:// or https://',
+    );
+  }
+
+  return {
+    documentUrl: rawUrl,
+    title: normalizeOptionalAppraisalText(raw.title, 'title', 150),
+    issuer: normalizeOptionalAppraisalText(raw.issuer, 'issuer', 150),
+    issuedAt: normalizeOptionalAppraisalText(raw.issuedAt, 'issuedAt', 50),
+  };
 }
 
 @Injectable()
@@ -97,6 +200,8 @@ export class ProductService {
 
     const images = input.images ?? [];
     assertImagePrimaries(images);
+    const specifications = normalizeSpecifications(input.specifications);
+    const appraisal = normalizeAppraisal(input.appraisal);
 
     return this.products.transaction(async (tx) => {
       if (!(await this.products.categoryExists(tx, input.categoryId)))
@@ -108,6 +213,17 @@ export class ProductService {
         description,
         condition: input.condition ?? 'NEW',
         images,
+        ...(specifications !== undefined
+          ? { specifications: specifications as unknown as Prisma.InputJsonValue }
+          : {}),
+        ...(appraisal !== undefined
+          ? {
+              appraisal:
+                appraisal === null
+                  ? Prisma.DbNull
+                  : (appraisal as unknown as Prisma.InputJsonValue),
+            }
+          : {}),
       });
       return toProductResponse(product);
     });
@@ -120,6 +236,7 @@ export class ProductService {
       categoryId?: string;
       status?: string;
       search?: string;
+      sellerId?: string;
     },
   ): Promise<ProductPage> {
     const normalizedFilter = normalizeListFilter(filter);
@@ -170,7 +287,9 @@ export class ProductService {
       input.description !== undefined ||
       input.condition !== undefined ||
       input.status !== undefined ||
-      input.images !== undefined;
+      input.images !== undefined ||
+      input.specifications !== undefined ||
+      input.appraisal !== undefined;
     if (!hasAnyField) {
       throw new BadRequestException('At least one field must be provided');
     }
@@ -186,6 +305,9 @@ export class ProductService {
     if (trimmedDescription !== undefined && !trimmedDescription) {
       throw new BadRequestException('Product description must not be empty');
     }
+
+    const specifications = normalizeSpecifications(input.specifications);
+    const appraisal = normalizeAppraisal(input.appraisal);
 
     return this.products.transaction(async (tx) => {
       if (!(await this.products.lockProduct(tx, id)))
@@ -212,6 +334,15 @@ export class ProductService {
         data.description = trimmedDescription;
       if (input.condition !== undefined) data.condition = input.condition;
       if (input.status !== undefined) data.status = input.status;
+      if (specifications !== undefined) {
+        data.specifications = specifications as unknown as Prisma.InputJsonValue;
+      }
+      if (appraisal !== undefined) {
+        data.appraisal =
+          appraisal === null
+            ? Prisma.DbNull
+            : (appraisal as unknown as Prisma.InputJsonValue);
+      }
 
       if (input.images !== undefined)
         await this.products.replaceImages(tx, id, input.images);

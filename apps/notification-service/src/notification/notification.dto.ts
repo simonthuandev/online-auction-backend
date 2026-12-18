@@ -29,3 +29,15 @@ export type NotificationPageResponse = {
   total: number;
 };
 
+export type MarkAllReadResponse = {
+  updatedCount: number;
+};
+
+export type DeleteNotificationResponse = {
+  deleted: true;
+};
+
+export type DeleteAllNotificationsResponse = {
+  deletedCount: number;
+};
+

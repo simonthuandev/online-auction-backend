@@ -8,6 +8,18 @@ export type ProductImageInput = {
   isPrimary: boolean;
 };
 
+export type ProductSpecification = {
+  label: string;
+  value: string;
+};
+
+export type ProductAppraisal = {
+  documentUrl: string;
+  title?: string | null;
+  issuer?: string | null;
+  issuedAt?: string | null;
+};
+
 export type CreateProductInput = {
   categoryId: string;
   title: string;
@@ -15,6 +27,8 @@ export type CreateProductInput = {
   condition?: ProductCondition;
   images?: ProductImageInput[];
   status?: 'DRAFT' | 'READY';
+  specifications?: ProductSpecification[];
+  appraisal?: ProductAppraisal | null;
 };
 
 export type UpdateProductInput = Partial<{
@@ -24,6 +38,8 @@ export type UpdateProductInput = Partial<{
   condition: ProductCondition;
   images: ProductImageInput[];
   status: 'DRAFT' | 'READY';
+  specifications: ProductSpecification[];
+  appraisal: ProductAppraisal | null;
 }>;
 
 export type ProductResponse = {
@@ -40,6 +56,8 @@ export type ProductResponse = {
   status: ProductStatus;
   condition: ProductCondition;
   images: ProductImageInput[];
+  specifications: ProductSpecification[];
+  appraisal: ProductAppraisal | null;
 };
 
 export type ProductPage = {

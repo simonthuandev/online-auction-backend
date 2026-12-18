@@ -65,4 +65,26 @@ export class NotificationRepository {
       where: { id, userId },
     });
   }
+
+  async markAllAsRead(userId: string): Promise<number> {
+    const result = await this.prisma.notification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true },
+    });
+    return result.count;
+  }
+
+  async deleteById(id: string, userId: string): Promise<boolean> {
+    const result = await this.prisma.notification.deleteMany({
+      where: { id, userId },
+    });
+    return result.count > 0;
+  }
+
+  async deleteAll(userId: string): Promise<number> {
+    const result = await this.prisma.notification.deleteMany({
+      where: { userId },
+    });
+    return result.count;
+  }
 }

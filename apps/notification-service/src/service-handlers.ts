@@ -27,6 +27,24 @@ export class ServiceHandlers implements OnModuleInit {
           request.principal?.sub,
         ),
     );
+    this.http.register(
+      'notification_patch__api_notifications_read_all',
+      async (request) =>
+        this.notifications.markAllAsRead(request.principal?.sub),
+    );
+    this.http.register(
+      'notification_delete__api_notifications_id',
+      async (request) =>
+        this.notifications.delete(
+          String(request.params.id),
+          request.principal?.sub,
+        ),
+    );
+    this.http.register(
+      'notification_delete__api_notifications',
+      async (request) =>
+        this.notifications.deleteAll(request.principal?.sub),
+    );
 
     // Event consumers
     this.events.register('bid.placed', async (tx, event) =>

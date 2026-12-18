@@ -15,6 +15,8 @@ const productSelect = {
   description: true,
   status: true,
   condition: true,
+  specifications: true,
+  appraisal: true,
   category: { select: { id: true, name: true, description: true } },
   images: {
     select: { url: true, isPrimary: true },
@@ -32,6 +34,7 @@ export type ProductListFilter = {
   categoryId?: string;
   status?: ProductStatus;
   search?: string;
+  sellerId?: string;
 };
 
 export type ProductWriteData = {
@@ -40,6 +43,8 @@ export type ProductWriteData = {
   description?: string;
   condition?: ProductCondition;
   status?: 'DRAFT' | 'READY';
+  specifications?: Prisma.InputJsonValue | typeof Prisma.DbNull;
+  appraisal?: Prisma.InputJsonValue | typeof Prisma.DbNull;
 };
 
 @Injectable()
@@ -71,6 +76,8 @@ export class ProductRepository {
       description: string;
       condition: ProductCondition;
       images: ProductImageInput[];
+      specifications?: Prisma.InputJsonValue;
+      appraisal?: Prisma.InputJsonValue | typeof Prisma.DbNull;
     },
   ): Promise<ProductRecord> {
     return tx.product.create({
@@ -80,6 +87,10 @@ export class ProductRepository {
         title: data.title,
         description: data.description,
         condition: data.condition,
+        ...(data.specifications !== undefined
+          ? { specifications: data.specifications }
+          : {}),
+        ...(data.appraisal !== undefined ? { appraisal: data.appraisal } : {}),
         images: {
           create: data.images.map(({ url, isPrimary }) => ({
             url,
@@ -183,6 +194,7 @@ export class ProductRepository {
     filter: ProductListFilter,
   ): Prisma.ProductWhereInput {
     return {
+      ...(filter.sellerId !== undefined ? { sellerId: filter.sellerId } : {}),
       ...(filter.categoryId !== undefined
         ? { categoryId: filter.categoryId }
         : {}),

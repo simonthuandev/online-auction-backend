@@ -29,6 +29,15 @@ export interface UserContact {
   isActive: boolean;
 }
 
+export interface PublicUserProfile {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  role: 'USER' | 'SELLER' | 'ADMIN';
+  isVerified: boolean;
+  joinedAt: string;
+}
+
 export interface AdminUserItem {
   id: string;
   email: string;
@@ -142,6 +151,34 @@ export class UsersService {
       email: user.email,
       name: user.name,
       isActive: user.isActive,
+    };
+  }
+
+  async getPublicProfile(userId: string): Promise<PublicUserProfile> {
+    if (!UUID_REGEX.test(userId)) {
+      throw new BadRequestException('Invalid user id');
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        avatarUrl: true,
+        role: true,
+        isEmailVerified: true,
+        createdAt: true,
+      },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    return {
+      id: user.id,
+      name: user.name,
+      avatarUrl: user.avatarUrl ?? null,
+      role: user.role,
+      isVerified: user.isEmailVerified,
+      joinedAt: user.createdAt.toISOString(),
     };
   }
 

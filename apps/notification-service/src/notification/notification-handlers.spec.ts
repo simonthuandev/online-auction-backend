@@ -43,6 +43,9 @@ describe('Notification ServiceHandlers (HTTP & Events)', () => {
   const notifications = {
     list: vi.fn(),
     markAsRead: vi.fn(),
+    markAllAsRead: vi.fn(),
+    delete: vi.fn(),
+    deleteAll: vi.fn(),
   };
 
   const consumer = {
@@ -64,11 +67,14 @@ describe('Notification ServiceHandlers (HTTP & Events)', () => {
   });
 
   describe('HTTP Handlers', () => {
-    it('registers notification list and mark-as-read operations from contract', () => {
+    it('registers notification list, read, read-all, delete, and delete-all operations from contract', () => {
       expect(
         [
           'notification_get__api_notifications',
           'notification_patch__api_notifications_id_read',
+          'notification_patch__api_notifications_read_all',
+          'notification_delete__api_notifications_id',
+          'notification_delete__api_notifications',
         ].every((operationId) => registeredHttp.has(operationId)),
       ).toBe(true);
     });
@@ -118,6 +124,56 @@ describe('Notification ServiceHandlers (HTTP & Events)', () => {
         'notif-456',
         'user-sub-123',
       );
+    });
+
+    it('delegates read-all, delete, and delete-all operations with principal subject', async () => {
+      notifications.markAllAsRead.mockResolvedValue({ updatedCount: 3 });
+      notifications.delete.mockResolvedValue({ deleted: true });
+      notifications.deleteAll.mockResolvedValue({ deletedCount: 5 });
+
+      const readAllHandler = registeredHttp.get(
+        'notification_patch__api_notifications_read_all',
+      );
+      const deleteOneHandler = registeredHttp.get(
+        'notification_delete__api_notifications_id',
+      );
+      const deleteAllHandler = registeredHttp.get(
+        'notification_delete__api_notifications',
+      );
+
+      await expect(
+        readAllHandler?.({
+          params: {},
+          query: {},
+          body: {},
+          principal: { sub: 'user-sub-123', role: 'USER' },
+        }),
+      ).resolves.toEqual({ updatedCount: 3 });
+
+      await expect(
+        deleteOneHandler?.({
+          params: { id: 'notif-456' },
+          query: {},
+          body: {},
+          principal: { sub: 'user-sub-123', role: 'USER' },
+        }),
+      ).resolves.toEqual({ deleted: true });
+
+      await expect(
+        deleteAllHandler?.({
+          params: {},
+          query: {},
+          body: {},
+          principal: { sub: 'user-sub-123', role: 'USER' },
+        }),
+      ).resolves.toEqual({ deletedCount: 5 });
+
+      expect(notifications.markAllAsRead).toHaveBeenCalledWith('user-sub-123');
+      expect(notifications.delete).toHaveBeenCalledWith(
+        'notif-456',
+        'user-sub-123',
+      );
+      expect(notifications.deleteAll).toHaveBeenCalledWith('user-sub-123');
     });
   });
 

@@ -115,6 +115,14 @@ export class ServiceHandlers implements OnModuleInit {
     );
 
     this.http.register(
+      'auth_get__api_users_id_public',
+      async (request: AuthRequest) => {
+        const targetUserId = String(request.params.id);
+        return this.users.getPublicProfile(targetUserId);
+      },
+    );
+
+    this.http.register(
       'auth_get__internal_auth_users_id_contact',
       async (request: AuthRequest) => {
         const targetUserId = String(request.params.id);

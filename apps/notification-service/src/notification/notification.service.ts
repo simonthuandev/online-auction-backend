@@ -5,6 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  DeleteAllNotificationsResponse,
+  DeleteNotificationResponse,
+  MarkAllReadResponse,
   NotificationListFilter,
   NotificationPageResponse,
   NotificationResponse,
@@ -66,6 +69,44 @@ export class NotificationService {
     }
 
     return toNotificationResponse(record);
+  }
+
+  async markAllAsRead(
+    userId: string | undefined,
+  ): Promise<MarkAllReadResponse> {
+    if (!userId) {
+      throw new ForbiddenException('User identity required');
+    }
+
+    const updatedCount = await this.repository.markAllAsRead(userId);
+    return { updatedCount };
+  }
+
+  async delete(
+    id: string,
+    userId: string | undefined,
+  ): Promise<DeleteNotificationResponse> {
+    if (!userId) {
+      throw new ForbiddenException('User identity required');
+    }
+
+    const deleted = await this.repository.deleteById(id, userId);
+    if (!deleted) {
+      throw new NotFoundException('Notification not found');
+    }
+
+    return { deleted: true as const };
+  }
+
+  async deleteAll(
+    userId: string | undefined,
+  ): Promise<DeleteAllNotificationsResponse> {
+    if (!userId) {
+      throw new ForbiddenException('User identity required');
+    }
+
+    const deletedCount = await this.repository.deleteAll(userId);
+    return { deletedCount };
   }
 }
 
