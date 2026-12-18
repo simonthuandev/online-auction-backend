@@ -1,0 +1,70 @@
+import logging
+from uuid import uuid4
+
+from fastapi import Request
+from fastapi.exceptions import HTTPException
+from fastapi.responses import JSONResponse
+
+logger = logging.getLogger("ai_service")
+
+
+def request_id_for(request: Request) -> str:
+    request_id = getattr(request.state, "request_id", None)
+    return request_id or str(uuid4())
+
+
+def error_response(
+    request: Request,
+    status_code: int,
+    code: str,
+    message: str,
+) -> JSONResponse:
+    request_id = request_id_for(request)
+    return JSONResponse(
+        status_code=status_code,
+        headers={"X-Request-Id": request_id},
+        content={
+            "code": code,
+            "message": message,
+            "requestId": request_id,
+        },
+    )
+
+
+async def handle_http_exception(request: Request, error: Exception) -> JSONResponse:
+    if not isinstance(error, HTTPException):
+        return error_response(request, 500, "INTERNAL_SERVER_ERROR", "Internal server error")
+    code, message = {
+        401: ("UNAUTHORIZED", "Unauthorized"),
+        403: ("FORBIDDEN", "Forbidden"),
+    }.get(error.status_code, ("REQUEST_FAILED", "Request failed"))
+    return error_response(request, error.status_code, code, message)
+
+
+async def handle_unexpected_exception(request: Request, error: Exception) -> JSONResponse:
+    logger.error(
+        "unhandled_request_error",
+        extra={
+            "request_id": request_id_for(request),
+            "reason_type": type(error).__name__,
+        },
+    )
+    return error_response(
+        request,
+        500,
+        "INTERNAL_SERVER_ERROR",
+        "Internal server error",
+    )
+
+
+def error_content(
+    request: Request,
+    code: str,
+    message: str,
+) -> dict[str, str]:
+    request_id = request_id_for(request)
+    return {
+        "code": code,
+        "message": message,
+        "requestId": request_id,
+    }
