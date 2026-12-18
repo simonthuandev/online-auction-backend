@@ -14,6 +14,9 @@ describe('NotificationService (Unit Tests)', () => {
   const repository = {
     findMany: vi.fn(),
     markAsRead: vi.fn(),
+    markAllAsRead: vi.fn(),
+    deleteById: vi.fn(),
+    deleteAll: vi.fn(),
   };
 
   const service = new NotificationService(
@@ -240,6 +243,66 @@ describe('NotificationService (Unit Tests)', () => {
         'non-existent-uuid',
         userA,
       );
+    });
+  });
+
+  describe('PATCH Mark All As Read', () => {
+    it('throws ForbiddenException when userId is undefined', async () => {
+      await expect(service.markAllAsRead(undefined)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(repository.markAllAsRead).not.toHaveBeenCalled();
+    });
+
+    it('marks all unread notifications for caller and returns updatedCount', async () => {
+      repository.markAllAsRead.mockResolvedValue(4);
+
+      const result = await service.markAllAsRead(userA);
+
+      expect(repository.markAllAsRead).toHaveBeenCalledWith(userA);
+      expect(result).toEqual({ updatedCount: 4 });
+    });
+  });
+
+  describe('DELETE Single & Delete All Notifications', () => {
+    it('throws ForbiddenException when deleting without userId', async () => {
+      await expect(
+        service.delete(sampleNotification.id, undefined),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(service.deleteAll(undefined)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(repository.deleteById).not.toHaveBeenCalled();
+      expect(repository.deleteAll).not.toHaveBeenCalled();
+    });
+
+    it('deletes notification belonging to caller and returns { deleted: true }', async () => {
+      repository.deleteById.mockResolvedValue(true);
+
+      const result = await service.delete(sampleNotification.id, userA);
+
+      expect(repository.deleteById).toHaveBeenCalledWith(
+        sampleNotification.id,
+        userA,
+      );
+      expect(result).toEqual({ deleted: true });
+    });
+
+    it('throws NotFoundException when notification does not exist or belongs to another user', async () => {
+      repository.deleteById.mockResolvedValue(false);
+
+      await expect(
+        service.delete(sampleNotification.id, userB),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('deletes all notifications for caller and returns deletedCount', async () => {
+      repository.deleteAll.mockResolvedValue(7);
+
+      const result = await service.deleteAll(userA);
+
+      expect(repository.deleteAll).toHaveBeenCalledWith(userA);
+      expect(result).toEqual({ deletedCount: 7 });
     });
   });
 });
