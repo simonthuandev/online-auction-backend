@@ -32,6 +32,8 @@ export interface PaymentResponse {
     currency: 'VND';
     status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
     paymentUrl: string | null;
+    paymentMethod?: 'COD' | 'VNPAY' | null;
+    expiresAt?: string | null;
 }
 
 interface PaymentRow {
@@ -219,6 +221,8 @@ export class PaymentService {
                     currency: payment.currency as 'VND',
                     status: payment.status,
                     paymentUrl,
+                    paymentMethod: activeAttempt.paymentMethod,
+                    expiresAt: new Date(activeAttempt.expiresAt).toISOString(),
                 };
             },
         );
@@ -234,16 +238,16 @@ export class PaymentService {
         principal: Principal,
         ipAddr?: string,
     ): Promise<PaymentResponse> {
-        const payment = await this.prisma.payment.findUnique({
+        const paymentQuery = {
             where: { orderId },
             include: {
                 attempts: {
-                    where: { status: 'PENDING' },
-                    orderBy: { createdAt: 'desc' },
+                    orderBy: { createdAt: 'desc' as const },
                     take: 1,
                 },
             },
-        });
+        };
+        let payment = await this.prisma.payment.findUnique(paymentQuery);
 
         if (!payment) {
             throw new NotFoundException('Payment not found');
@@ -254,41 +258,62 @@ export class PaymentService {
             throw new ForbiddenException('Forbidden: You do not have access to this payment');
         }
 
+        let latestAttempt = payment.attempts[0];
+        let effectiveAttemptStatus = latestAttempt?.status;
+
         // Quyết định #8: Lazy expire có điều kiện khi đọc (dùng UTC DB clock, tránh ghi đè SUCCESS)
-        let pendingAttempt = payment.attempts[0];
-        if (pendingAttempt) {
+        if (
+            payment.status !== 'SUCCESS' &&
+            latestAttempt &&
+            latestAttempt.status === 'PENDING'
+        ) {
             const dbTimeRows = await this.db.query<{ dbNow: Date | string }>(
                 'SELECT to_char(timezone(\'UTC\', now()), \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS "dbNow"',
             );
             const nowDate = dbTimeRows?.[0]?.dbNow
                 ? new Date(dbTimeRows[0].dbNow)
                 : new Date();
-            if (new Date(pendingAttempt.expiresAt) <= nowDate) {
-                await this.prisma.paymentAttempt.updateMany({
+            if (new Date(latestAttempt.expiresAt) <= nowDate) {
+                const updated = await this.prisma.paymentAttempt.updateMany({
                     where: {
-                        id: pendingAttempt.id,
+                        id: latestAttempt.id,
                         status: 'PENDING',
                         expiresAt: { lte: nowDate },
                     },
                     data: { status: 'EXPIRED' },
                 });
-                pendingAttempt = undefined as any;
+                if (updated.count > 0) {
+                    effectiveAttemptStatus = 'EXPIRED';
+                } else {
+                    const refreshed = await this.prisma.payment.findUnique(paymentQuery);
+                    if (refreshed) {
+                        payment = refreshed;
+                        latestAttempt = refreshed.attempts[0];
+                        effectiveAttemptStatus = latestAttempt?.status;
+                    }
+                }
             }
         }
 
+        const effectiveStatus: PaymentResponse['status'] =
+            payment.status === 'SUCCESS'
+                ? 'SUCCESS'
+                : (effectiveAttemptStatus ?? payment.status);
+
         let paymentUrl: string | null = null;
         if (
-            pendingAttempt &&
-            pendingAttempt.paymentMethod === 'VNPAY' &&
+            effectiveStatus === 'PENDING' &&
+            latestAttempt &&
+            latestAttempt.paymentMethod === 'VNPAY' &&
             this.vnpayGateway.isConfigured()
         ) {
             paymentUrl = this.vnpayGateway.buildPaymentUrl({
-                id: pendingAttempt.id,
+                id: latestAttempt.id,
                 orderId: payment.orderId,
                 amount: payment.amount.toFixed(0),
-                providerReference: pendingAttempt.providerReference,
-                createdAt: pendingAttempt.createdAt,
-                expiresAt: pendingAttempt.expiresAt,
+                providerReference: latestAttempt.providerReference,
+                createdAt: latestAttempt.createdAt,
+                expiresAt: latestAttempt.expiresAt,
                 ipAddr,
             });
         }
@@ -299,8 +324,12 @@ export class PaymentService {
             userId: payment.userId,
             amount: payment.amount.toFixed(0),
             currency: payment.currency as 'VND',
-            status: payment.status,
+            status: effectiveStatus,
             paymentUrl,
+            paymentMethod: latestAttempt?.paymentMethod ?? null,
+            expiresAt: latestAttempt?.expiresAt
+                ? new Date(latestAttempt.expiresAt).toISOString()
+                : null,
         };
     }
 }

@@ -90,6 +90,8 @@ export class CodService {
                             currency: payment.currency as 'VND',
                             status: 'SUCCESS',
                             paymentUrl: null,
+                            paymentMethod: 'COD',
+                            expiresAt: null,
                         },
                     };
                 }
@@ -104,7 +106,7 @@ export class CodService {
 
             // Tìm attempt COD đang PENDING và lấy UTC clock từ PostgreSQL
             const attempts = await tx.query<PaymentAttemptRow>(
-                'SELECT id, "paymentId", "paymentMethod", "providerReference", status, "expiresAt", timezone(\'UTC\', now()) AS "dbNow" FROM "PaymentAttempt" WHERE "paymentId" = $1 AND "paymentMethod" = \'COD\' AND status = \'PENDING\' FOR UPDATE',
+                'SELECT id, "paymentId", "paymentMethod", "providerReference", status, to_char("expiresAt", \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS "expiresAt", to_char(timezone(\'UTC\', now()), \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS "dbNow" FROM "PaymentAttempt" WHERE "paymentId" = $1 AND "paymentMethod" = \'COD\' AND status = \'PENDING\' FOR UPDATE',
                 paymentId,
             );
 
@@ -176,6 +178,8 @@ export class CodService {
                     currency: payment.currency as 'VND',
                     status: 'SUCCESS',
                     paymentUrl: null,
+                    paymentMethod: 'COD',
+                    expiresAt: null,
                 },
             };
         });

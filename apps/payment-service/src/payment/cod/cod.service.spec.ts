@@ -74,6 +74,8 @@ describe('CodService', () => {
         expect(result.id).toBe(paymentId);
         expect(result.status).toBe('SUCCESS');
         expect(result.amount).toBe('350000');
+        expect(result.paymentMethod).toBe('COD');
+        expect(result.expiresAt).toBeNull();
     });
 
     it('throws ConflictException (409) when no pending COD attempt exists', async () => {
@@ -166,6 +168,8 @@ describe('CodService', () => {
         expect(result.status).toBe('SUCCESS');
         expect(result.amount).toBe('350000');
         expect(result.paymentUrl).toBeNull();
+        expect(result.paymentMethod).toBe('COD');
+        expect(result.expiresAt).toBeNull();
 
         // Kiểm tra đã execute cập nhật attempt, payment và chèn OutboxEvent
         expect(executedSqls.some((s) => s.includes('UPDATE "PaymentAttempt"'))).toBe(true);
