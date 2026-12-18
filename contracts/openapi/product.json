@@ -309,6 +309,40 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "condition",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "NEW",
+                "USED",
+                "LIKE_NEW"
+              ]
+            }
+          },
+          {
+            "name": "hasAppraisal",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "newest",
+                "oldest",
+                "title_asc",
+                "title_desc"
+              ],
+              "default": "newest"
+            }
           }
         ]
       },
@@ -775,6 +809,40 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "condition",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "NEW",
+                "USED",
+                "LIKE_NEW"
+              ]
+            }
+          },
+          {
+            "name": "hasAppraisal",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "newest",
+                "oldest",
+                "title_asc",
+                "title_desc"
+              ],
+              "default": "newest"
             }
           }
         ]
@@ -1934,6 +2002,13 @@
               "string",
               "null"
             ]
+          },
+          "categoryId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         },
         "required": [

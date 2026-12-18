@@ -438,4 +438,32 @@ describe('ProductService', () => {
       service.list(1, 12, { sellerId: 'bad-uuid' }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it('supports multi-status (excluding DRAFT), condition, hasAppraisal, and sort on public list', async () => {
+    await service.list(1, 12, {
+      status: 'READY,IN_AUCTION,DRAFT',
+      condition: 'LIKE_NEW',
+      hasAppraisal: 'true',
+      sort: 'title_asc',
+    });
+
+    expect(products.list).toHaveBeenCalledWith(1, 12, {
+      categoryId: undefined,
+      search: undefined,
+      statuses: ['READY', 'IN_AUCTION'],
+      condition: 'LIKE_NEW',
+      hasAppraisal: true,
+      sort: 'title_asc',
+    });
+
+    await expect(
+      service.list(1, 12, { condition: 'BROKEN' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.list(1, 12, { hasAppraisal: 'maybe' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.list(1, 12, { sort: 'random' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

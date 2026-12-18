@@ -301,6 +301,36 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "minPrice",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "maxPrice",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "newest",
+                "ending_soon",
+                "starting_soon",
+                "price_asc",
+                "price_desc"
+              ],
+              "default": "newest"
+            }
           }
         ]
       },
@@ -670,6 +700,36 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "minPrice",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "maxPrice",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "newest",
+                "ending_soon",
+                "starting_soon",
+                "price_asc",
+                "price_desc"
+              ],
+              "default": "newest"
+            }
           }
         ]
       },
@@ -925,6 +985,36 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "minPrice",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "maxPrice",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "newest",
+                "ending_soon",
+                "starting_soon",
+                "price_asc",
+                "price_desc"
+              ],
+              "default": "newest"
+            }
           }
         ]
       }
@@ -1005,6 +1095,17 @@
           "sellerId": {
             "type": "string",
             "format": "uuid"
+          },
+          "categoryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "productTitle": {
             "type": [

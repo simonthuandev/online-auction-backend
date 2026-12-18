@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client/product/index.js';
 import type {
   CreateProductInput,
   ProductAppraisal,
+  ProductCondition,
   ProductImageInput,
   ProductPage,
   ProductSpecification,
@@ -19,6 +20,7 @@ import { toProductPage, toProductResponse } from './product.mapper.js';
 import {
   ProductRepository,
   type ProductListFilter,
+  type ProductSortOption,
   type ProductWriteData,
 } from './product.repository.js';
 
@@ -28,6 +30,15 @@ const productStatuses: ProductStatus[] = [
   'RESERVED',
   'IN_AUCTION',
   'SOLD',
+];
+
+const productConditions: ProductCondition[] = ['NEW', 'USED', 'LIKE_NEW'];
+
+const productSortOptions: ProductSortOption[] = [
+  'newest',
+  'oldest',
+  'title_asc',
+  'title_desc',
 ];
 
 function assertImagePrimaries(images: ProductImageInput[]) {
@@ -65,6 +76,9 @@ function normalizeListFilter(filter: {
   status?: string;
   search?: string;
   sellerId?: string;
+  condition?: string;
+  hasAppraisal?: string;
+  sort?: string;
 }): ProductListFilter {
   const trimmedCategoryId = filter.categoryId?.trim();
   if (trimmedCategoryId && !uuidPattern.test(trimmedCategoryId)) {
@@ -82,11 +96,55 @@ function normalizeListFilter(filter: {
     search: trimmedSearch || undefined,
     ...(trimmedSellerId ? { sellerId: trimmedSellerId } : {}),
   };
+
   const trimmedStatus = filter.status?.trim();
   if (trimmedStatus) {
-    assertProductStatus(trimmedStatus);
-    normalizedFilter.status = trimmedStatus;
+    const parts = Array.from(
+      new Set(
+        trimmedStatus
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (parts.length <= 1) {
+      assertProductStatus(trimmedStatus);
+      normalizedFilter.status = trimmedStatus;
+    } else {
+      for (const part of parts) {
+        assertProductStatus(part);
+      }
+      normalizedFilter.statuses = parts as ProductStatus[];
+    }
   }
+
+  const trimmedCondition = filter.condition?.trim();
+  if (trimmedCondition) {
+    if (!productConditions.includes(trimmedCondition as ProductCondition)) {
+      throw new BadRequestException('Invalid product condition filter');
+    }
+    normalizedFilter.condition = trimmedCondition as ProductCondition;
+  }
+
+  const trimmedHasAppraisal = filter.hasAppraisal?.trim().toLowerCase();
+  if (trimmedHasAppraisal) {
+    if (trimmedHasAppraisal === 'true') {
+      normalizedFilter.hasAppraisal = true;
+    } else if (trimmedHasAppraisal === 'false') {
+      normalizedFilter.hasAppraisal = false;
+    } else {
+      throw new BadRequestException('Invalid hasAppraisal filter');
+    }
+  }
+
+  const trimmedSort = filter.sort?.trim();
+  if (trimmedSort) {
+    if (!productSortOptions.includes(trimmedSort as ProductSortOption)) {
+      throw new BadRequestException('Invalid product sort option');
+    }
+    normalizedFilter.sort = trimmedSort as ProductSortOption;
+  }
+
   return normalizedFilter;
 }
 
@@ -237,11 +295,24 @@ export class ProductService {
       status?: string;
       search?: string;
       sellerId?: string;
+      condition?: string;
+      hasAppraisal?: string;
+      sort?: string;
     },
   ): Promise<ProductPage> {
     const normalizedFilter = normalizeListFilter(filter);
-    if (normalizedFilter.status === 'DRAFT')
+    if (normalizedFilter.status === 'DRAFT') {
       return { items: [], page, pageSize, total: 0 };
+    }
+    if (normalizedFilter.statuses) {
+      const publicStatuses = normalizedFilter.statuses.filter(
+        (s) => s !== 'DRAFT',
+      );
+      if (publicStatuses.length === 0) {
+        return { items: [], page, pageSize, total: 0 };
+      }
+      normalizedFilter.statuses = publicStatuses;
+    }
 
     const result = await this.products.list(page, pageSize, normalizedFilter);
     return toProductPage(result.items, page, pageSize, result.total);
@@ -255,6 +326,9 @@ export class ProductService {
       categoryId?: string;
       status?: string;
       search?: string;
+      condition?: string;
+      hasAppraisal?: string;
+      sort?: string;
     },
   ): Promise<ProductPage> {
     if (!sellerId) throw new ForbiddenException('Seller identity is required');

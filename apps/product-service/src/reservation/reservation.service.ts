@@ -41,6 +41,7 @@ export class ReservationService {
             existingSnapshot?.productThumbnail ??
             product.images.find((image) => image.isPrimary)?.url ??
             null,
+          categoryId: existingSnapshot?.categoryId ?? product.categoryId,
         };
       }
 
@@ -53,6 +54,7 @@ export class ReservationService {
       const snapshot: ReservationSnapshot = {
         productTitle: product.title,
         productThumbnail,
+        categoryId: product.categoryId,
       };
 
       await this.repository.updateReservation(
@@ -68,6 +70,7 @@ export class ReservationService {
         sellerId: product.sellerId,
         productTitle: product.title,
         productThumbnail,
+        categoryId: product.categoryId,
       };
     });
   }

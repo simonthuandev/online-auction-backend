@@ -27,6 +27,7 @@ describe('ReservationService (Unit Tests)', () => {
   const readyProduct: ReservationProductRecord = {
     id: 'prod-100',
     sellerId: 'seller-200',
+    categoryId: 'cat-100',
     title: 'Vintage Film Camera',
     status: 'READY',
     reservedAuctionId: null,
@@ -151,6 +152,7 @@ describe('ReservationService (Unit Tests)', () => {
         auctionId: 'auction-1',
         productId: 'prod-100',
         sellerId: 'seller-200',
+        categoryId: 'cat-100',
         productTitle: 'Original Title At Reservation',
         productThumbnail: 'https://cdn.example.test/original.jpg',
       });
@@ -177,6 +179,7 @@ describe('ReservationService (Unit Tests)', () => {
         auctionId: 'auction-1',
         productId: 'prod-100',
         sellerId: 'seller-200',
+        categoryId: 'cat-100',
         productTitle: readyProduct.title,
         productThumbnail: 'https://cdn.example.test/thumb.jpg',
       });
@@ -204,6 +207,7 @@ describe('ReservationService (Unit Tests)', () => {
         {
           productTitle: 'Vintage Film Camera',
           productThumbnail: 'https://cdn.example.test/thumb.jpg',
+          categoryId: 'cat-100',
         },
       );
 
@@ -211,6 +215,7 @@ describe('ReservationService (Unit Tests)', () => {
         auctionId: 'auction-1',
         productId: 'prod-100',
         sellerId: 'seller-200',
+        categoryId: 'cat-100',
         productTitle: 'Vintage Film Camera',
         productThumbnail: 'https://cdn.example.test/thumb.jpg',
       });
@@ -237,6 +242,7 @@ describe('ReservationService (Unit Tests)', () => {
         {
           productTitle: 'Vintage Film Camera',
           productThumbnail: null,
+          categoryId: 'cat-100',
         },
       );
 

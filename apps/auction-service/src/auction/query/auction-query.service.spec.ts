@@ -42,6 +42,7 @@ describe('AuctionQueryService (Unit Tests)', () => {
     id: '20000000-0000-4000-8000-000000000001',
     productId: '30000000-0000-4000-8000-000000000001',
     sellerId: '10000000-0000-4000-8000-000000000002',
+    categoryId: '50000000-0000-4000-8000-000000000001',
     productTitle: 'Vintage Mechanical Watch',
     productThumbnail: 'https://example.com/watch.jpg',
     startingPrice: new Prisma.Decimal('100000'),
@@ -138,6 +139,7 @@ describe('AuctionQueryService (Unit Tests)', () => {
         id: sampleAuction.id,
         productId: sampleAuction.productId,
         sellerId: sampleAuction.sellerId,
+        categoryId: sampleAuction.categoryId,
         productTitle: sampleAuction.productTitle,
         productThumbnail: sampleAuction.productThumbnail,
         startingPrice: '100000',
@@ -677,6 +679,55 @@ describe('AuctionQueryService (Unit Tests)', () => {
 
       expect(bidsSpy).toHaveBeenCalledWith(sampleAuction.id, { page: 1 });
       expect(result).toEqual({ items: [], page: 1, pageSize: 20, total: 0 });
+    });
+
+    it('filters by categoryId, minPrice/maxPrice, and applies sort options', async () => {
+      mockPrisma.auction.count.mockResolvedValue(1);
+      mockPrisma.auction.findMany.mockResolvedValue([sampleAuction]);
+
+      const categoryUuid = '50000000-0000-4000-8000-000000000001';
+      await service.listAuctions({
+        categoryId: categoryUuid,
+        minPrice: '100000',
+        maxPrice: '500000',
+        sort: 'price_asc',
+      });
+
+      expect(mockPrisma.auction.findMany).toHaveBeenCalledWith({
+        where: {
+          status: {
+            in: [AuctionStatus.PENDING, AuctionStatus.ACTIVE, AuctionStatus.ENDED],
+          },
+          categoryId: categoryUuid,
+          currentPrice: {
+            gte: new Prisma.Decimal('100000'),
+            lte: new Prisma.Decimal('500000'),
+          },
+        },
+        skip: 0,
+        take: 20,
+        orderBy: [{ currentPrice: 'asc' }, { id: 'asc' }],
+      });
+
+      await service.listAuctions({ status: 'ACTIVE', sort: 'ending_soon' });
+      expect(mockPrisma.auction.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          orderBy: [{ endTime: 'asc' }, { id: 'asc' }],
+        }),
+      );
+
+      await expect(
+        service.listAuctions({ categoryId: 'not-uuid' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.listAuctions({ minPrice: 'abc' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.listAuctions({ minPrice: '500000', maxPrice: '100000' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.listAuctions({ sort: 'unknown_sort' }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

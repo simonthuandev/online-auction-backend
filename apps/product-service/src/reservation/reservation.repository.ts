@@ -6,6 +6,7 @@ import type { ReservationSnapshot } from './reservation.dto.js';
 export type ReservationProductRecord = {
   id: string;
   sellerId: string;
+  categoryId: string;
   title: string;
   status: string;
   reservedAuctionId: string | null;
@@ -41,6 +42,7 @@ export class ReservationRepository {
       select: {
         id: true,
         sellerId: true,
+        categoryId: true,
         title: true,
         status: true,
         reservedAuctionId: true,
