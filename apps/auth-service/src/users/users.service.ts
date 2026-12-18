@@ -29,6 +29,64 @@ export interface UserContact {
   isActive: boolean;
 }
 
+export interface AdminUserItem {
+  id: string;
+  email: string;
+  name: string;
+  role: 'USER' | 'SELLER' | 'ADMIN';
+  avatarUrl: string | null;
+  provider: 'LOCAL' | 'GOOGLE';
+  isActive: boolean;
+  isEmailVerified: boolean;
+  createdAt: string;
+}
+
+export interface AdminUserPage {
+  items: AdminUserItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface ListUsersQuery {
+  page?: unknown;
+  pageSize?: unknown;
+  search?: unknown;
+  role?: unknown;
+  isActive?: unknown;
+  isEmailVerified?: unknown;
+}
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function mapToAdminUser(user: User): AdminUserItem {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    avatarUrl: user.avatarUrl ?? null,
+    provider: user.provider,
+    isActive: user.isActive,
+    isEmailVerified: user.isEmailVerified,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
+
+function parseOptionalBooleanQuery(
+  value: unknown,
+  fieldName: string,
+): boolean | undefined {
+  if (value === undefined || value === null || value === '') {
+    return undefined;
+  }
+  if (typeof value === 'boolean') return value;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new BadRequestException(`Invalid boolean query parameter: ${fieldName}`);
+}
+
 function mapToProfile(user: User): UserProfile {
   return {
     id: user.id,
@@ -179,11 +237,11 @@ export class UsersService {
         throw new ConflictException('Admin cannot demote own role');
       }
 
-      // Cannot demote the last remaining admin in the system
-      if (targetUser.role === 'ADMIN' && newRole !== 'ADMIN') {
-        await tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN'::"UserRole" FOR UPDATE`;
+      // Cannot demote the last remaining active admin in the system
+      if (targetUser.role === 'ADMIN' && targetUser.isActive && newRole !== 'ADMIN') {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN'::"UserRole" AND "isActive" = true FOR UPDATE`;
         const adminCount = await tx.user.count({
-          where: { role: 'ADMIN' },
+          where: { role: 'ADMIN', isActive: true },
         });
         if (adminCount <= 1) {
           throw new ConflictException('Cannot demote the last remaining admin');
@@ -196,6 +254,122 @@ export class UsersService {
       });
 
       return mapToProfile(updated);
+    });
+  }
+
+  async listUsers(query: ListUsersQuery): Promise<AdminUserPage> {
+    const parsedPage = Number(query?.page);
+    const page =
+      Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.floor(parsedPage) : 1;
+
+    const parsedPageSize = Number(query?.pageSize);
+    const pageSize =
+      Number.isFinite(parsedPageSize) && parsedPageSize >= 1
+        ? Math.min(100, Math.floor(parsedPageSize))
+        : 20;
+
+    let roleFilter: 'USER' | 'SELLER' | 'ADMIN' | undefined;
+    if (query?.role !== undefined && query?.role !== null && query?.role !== '') {
+      if (
+        typeof query.role !== 'string' ||
+        !['USER', 'SELLER', 'ADMIN'].includes(query.role)
+      ) {
+        const desc = typeof query.role === 'string' ? query.role : typeof query.role;
+        throw new BadRequestException(`Invalid role filter: ${desc}`);
+      }
+      roleFilter = query.role as 'USER' | 'SELLER' | 'ADMIN';
+    }
+
+    const isActiveFilter = parseOptionalBooleanQuery(query?.isActive, 'isActive');
+    const isEmailVerifiedFilter = parseOptionalBooleanQuery(
+      query?.isEmailVerified,
+      'isEmailVerified',
+    );
+
+    const rawSearch =
+      typeof query?.search === 'string' ? query.search.trim().slice(0, 100) : '';
+
+    const where: Prisma.UserWhereInput = {};
+    if (roleFilter) where.role = roleFilter;
+    if (isActiveFilter !== undefined) where.isActive = isActiveFilter;
+    if (isEmailVerifiedFilter !== undefined) {
+      where.isEmailVerified = isEmailVerifiedFilter;
+    }
+
+    if (rawSearch) {
+      const orClauses: Prisma.UserWhereInput[] = [
+        { name: { contains: rawSearch, mode: 'insensitive' } },
+        { email: { contains: rawSearch, mode: 'insensitive' } },
+      ];
+      if (UUID_REGEX.test(rawSearch)) {
+        orClauses.unshift({ id: rawSearch });
+      }
+      where.OR = orClauses;
+    }
+
+    const [users, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return {
+      items: users.map(mapToAdminUser),
+      page,
+      pageSize,
+      total,
+    };
+  }
+
+  async updateUserStatus(
+    adminId: string,
+    targetUserId: string,
+    isActive: boolean,
+  ): Promise<AdminUserItem> {
+    if (typeof isActive !== 'boolean') {
+      throw new BadRequestException('isActive must be a boolean');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const targetUser = await tx.user.findUnique({
+        where: { id: targetUserId },
+      });
+
+      if (!targetUser) {
+        throw new NotFoundException('User not found');
+      }
+
+      if (adminId === targetUserId && !isActive) {
+        throw new ConflictException('Admin cannot deactivate own account');
+      }
+
+      if (targetUser.role === 'ADMIN' && targetUser.isActive && !isActive) {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN'::"UserRole" AND "isActive" = true FOR UPDATE`;
+        const activeAdminCount = await tx.user.count({
+          where: { role: 'ADMIN', isActive: true },
+        });
+        if (activeAdminCount <= 1) {
+          throw new ConflictException('Cannot deactivate the last active admin');
+        }
+      }
+
+      const updated = await tx.user.update({
+        where: { id: targetUserId },
+        data: { isActive },
+      });
+
+      if (!isActive) {
+        await tx.refreshToken.updateMany({
+          where: { userId: targetUserId, isRevoked: false },
+          data: { isRevoked: true },
+        });
+      }
+
+      return mapToAdminUser(updated);
     });
   }
 }
