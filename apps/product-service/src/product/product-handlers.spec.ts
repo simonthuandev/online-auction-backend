@@ -153,6 +153,28 @@ describe('Product HTTP handlers', () => {
     );
   });
 
+  it('forwards optional sellerId query filter to products.list', async () => {
+    const handler = registered.get('product_get__api_products');
+    if (!handler) throw new Error('Products list handler was not registered');
+
+    await handler({
+      params: {},
+      query: {
+        page: '1',
+        pageSize: '12',
+        sellerId: ' 22222222-2222-4222-8222-222222222222 ',
+      },
+      body: undefined,
+    });
+
+    expect(products.list).toHaveBeenCalledWith(1, 12, {
+      categoryId: undefined,
+      status: undefined,
+      search: undefined,
+      sellerId: '22222222-2222-4222-8222-222222222222',
+    });
+  });
+
   it('delegates internal auction reservation to reservation service', async () => {
     const handler = registered.get(
       'product_put__internal_products_id_auction-reservation',
