@@ -347,6 +347,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
         sellerId: mockAuctionRecord.sellerId,
         productTitle: 'Vintage Mechanical Watch',
         productThumbnail: 'https://example.com/thumb.jpg',
+        categoryId: '50000000-0000-4000-8000-000000000001',
       });
 
       const executeSpy = vi.fn().mockResolvedValue(1);
@@ -377,6 +378,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
         expect.stringContaining("SET status = 'PENDING'"),
         'Vintage Mechanical Watch',
         'https://example.com/thumb.jpg',
+        '50000000-0000-4000-8000-000000000001',
         mockAuctionRecord.id,
       );
     });

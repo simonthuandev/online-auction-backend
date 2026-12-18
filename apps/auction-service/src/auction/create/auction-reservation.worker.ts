@@ -115,10 +115,12 @@ export class AuctionReservationWorker implements OnModuleInit, OnModuleDestroy {
              SET status = 'PENDING',
                  "productTitle" = $1,
                  "productThumbnail" = $2,
+                 "categoryId" = $3,
                  "updatedAt" = timezone('UTC', now())
-             WHERE id = $3`,
+             WHERE id = $4`,
             reservation.productTitle,
             reservation.productThumbnail ?? null,
+            reservation.categoryId ?? null,
             auction.id,
           );
         }
