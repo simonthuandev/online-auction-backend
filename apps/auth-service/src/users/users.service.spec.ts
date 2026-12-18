@@ -627,4 +627,45 @@ describe('UsersService (Unit Tests)', () => {
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+  describe('getPublicProfile', () => {
+    it('returns sanitized public profile without email, password, or provider', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: sampleDbUser.id,
+        name: 'Chronos Luxury',
+        avatarUrl: 'https://cdn.example.test/chronos.png',
+        role: 'SELLER',
+        isEmailVerified: true,
+        createdAt: new Date('2026-03-15T10:00:00.000Z'),
+      });
+
+      const result = await service.getPublicProfile(sampleDbUser.id);
+
+      expect(result).toEqual({
+        id: sampleDbUser.id,
+        name: 'Chronos Luxury',
+        avatarUrl: 'https://cdn.example.test/chronos.png',
+        role: 'SELLER',
+        isVerified: true,
+        joinedAt: '2026-03-15T10:00:00.000Z',
+      });
+      expect((result as unknown as Record<string, unknown>).email).toBeUndefined();
+      expect((result as unknown as Record<string, unknown>).password).toBeUndefined();
+      expect((result as unknown as Record<string, unknown>).isActive).toBeUndefined();
+    });
+
+    it('rejects malformed UUID with BadRequestException', async () => {
+      await expect(service.getPublicProfile('not-a-uuid')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException when user does not exist', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      await expect(service.getPublicProfile(sampleDbUser.id)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
 });
