@@ -31,6 +31,68 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/order.json). Dev cung cấp `G
 
 Completed/implemented là code thật. Planned trả 501 khi chưa đăng ký handler. Demo internal chỉ bật dev/test và ghi PlatformProbe, chưa thay đổi bảng nghiệp vụ. Ownership phải kiểm tra trong handler, không chỉ dựa role.
 
+### Ví dụ HTTP & Event Contract
+
+#### 1. Danh sách đơn hàng của người dùng (`GET /api/orders`)
+Chỉ trả về các đơn hàng mà người gọi là `buyerId` hoặc `sellerId`, hỗ trợ `page`, `pageSize` và lọc `status` (`PENDING_PAYMENT`, `PAID`, `CANCELLED`, `COMPLETED`), sắp xếp ổn định theo `createdAt desc, id desc`.
+
+```http
+GET /api/orders?page=1&pageSize=20&status=PENDING_PAYMENT HTTP/1.1
+Host: localhost:8080
+Authorization: Bearer <accessToken>
+```
+
+Response 200:
+```json
+{
+  "items": [
+    {
+      "id": "50000000-0000-4000-8000-000000000001",
+      "auctionId": "20000000-0000-4000-8000-000000000001",
+      "productId": "30000000-0000-4000-8000-000000000001",
+      "buyerId": "10000000-0000-4000-8000-000000000003",
+      "sellerId": "10000000-0000-4000-8000-000000000002",
+      "totalAmount": "150000",
+      "currency": "VND",
+      "status": "PENDING_PAYMENT",
+      "productTitle": "Vintage Mechanical Watch",
+      "productThumbnail": "https://example.com/watch.jpg",
+      "paymentId": null,
+      "paidAt": null,
+      "createdAt": "2026-11-12T10:00:01.000Z",
+      "updatedAt": "2026-11-12T10:00:01.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1
+}
+```
+
+#### 2. Chi tiết đơn hàng (`GET /api/orders/{id}`)
+Chỉ `buyerId` hoặc `sellerId` của đơn được phép đọc; người dùng khác hoặc không tồn tại đều trả `404 Not Found` (tránh lộ ID đơn hàng).
+
+#### 3. Ngữ cảnh thanh toán nội bộ (`GET /internal/orders/{id}/payment-context`)
+Route nội bộ bảo vệ bằng `INTERNAL_PAYMENT_KEY` (`x-service-key`), không xuất bản qua KrakenD Gateway:
+- Order không tồn tại → `404 Not Found`.
+- Order không ở trạng thái `PENDING_PAYMENT` → `409 Conflict`.
+
+Response 200:
+```json
+{
+  "orderId": "50000000-0000-4000-8000-000000000001",
+  "buyerId": "10000000-0000-4000-8000-000000000003",
+  "sellerId": "10000000-0000-4000-8000-000000000002",
+  "amount": "150000",
+  "currency": "VND",
+  "status": "PENDING_PAYMENT"
+}
+```
+
+#### 4. Consumers (`queue.order.events`)
+- `auction.ended`: khi `winnerId` và `finalPrice` khác `null` và `currency === 'VND'`, tạo đơn `PENDING_PAYMENT` idempotent bằng `INSERT ... ON CONFLICT ("auctionId") DO NOTHING` trong transaction cùng `ProcessedEvent`. Không có winner thì bỏ qua an toàn.
+- `payment.succeeded`: đối chiếu `buyerId === payload.userId`, `totalAmount === payload.amount` và `currency === payload.currency`. Nếu sai lệch hoặc Order `CANCELLED` → ném `PermanentMessageError` để chuyển DLQ; nếu Order chưa kịp tạo → ném `Error` để retry; hợp lệ thì cập nhật `status = 'PAID'`, `paymentId`, `paidAt`. Trùng cùng `paymentId` → no-op.
+
 ## Điểm viết nghiệp vụ
 
 `src/service-handlers.ts` đã được đưa vào module. Đăng ký `HttpHandlers.register(operationId, handler)` và `EventHandlers.register(eventName, handler)` ở đây, rồi delegate tới application service/repository của bạn. HTTP validation, token và role đã chạy trước handler.
@@ -71,10 +133,10 @@ Host entrypoint dùng role riêng từ `ORDER_DB_USER/PASSWORD`; không copy sec
 
 - [x] Tạo Order từ auction.ended có winner; giữ auctionId unique.
 - [x] Chỉ buyer/seller của đơn được đọc.
-- [ ] payment.succeeded phải khớp buyer, amount, currency trước chuyển PAID.
-- [ ] Test request hợp lệ/sai quyền/không tồn tại/conflict và response đúng contract.
-- [ ] Test rollback, retry và event trùng nếu có consumer/producer.
-- [ ] Cập nhật ví dụ request/event và README khi thêm tính năng.
+- [x] payment.succeeded phải khớp buyer, amount, currency trước chuyển PAID.
+- [x] Test request hợp lệ/sai quyền/không tồn tại/conflict và response đúng contract.
+- [x] Test rollback, retry và event trùng nếu có consumer/producer.
+- [x] Cập nhật ví dụ request/event và README khi thêm tính năng.
 
 ## Kiểm thử và bàn giao
 

@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { HttpHandlers, EventHandlers } from '@app/common';
 import {
   CategoryService,
@@ -13,6 +13,10 @@ import type {
 import { ReservationService } from './reservation/reservation.service.js';
 import type { ReserveProductInput } from './reservation/reservation.dto.js';
 import { LifecycleConsumer } from './lifecycle/lifecycle.consumer.js';
+import {
+  CloudinaryService,
+  type CreateCloudinarySignatureInput,
+} from './upload/cloudinary.service.js';
 
 /** Register service-owned business handlers here; infrastructure is already wired. */
 @Injectable()
@@ -24,6 +28,7 @@ export class ServiceHandlers implements OnModuleInit {
     private readonly products: ProductService,
     private readonly reservations: ReservationService,
     private readonly lifecycle: LifecycleConsumer,
+    private readonly cloudinary: CloudinaryService,
   ) {}
   onModuleInit() {
     this.http.register('product_get__api_categories', async (request) =>
@@ -56,22 +61,21 @@ export class ServiceHandlers implements OnModuleInit {
       this.products.list(
         Number(request.query.page ?? 1),
         Number(request.query.pageSize ?? 20),
-        {
-          categoryId:
-            typeof request.query.categoryId === 'string'
-              ? request.query.categoryId
-              : undefined,
-          status:
-            typeof request.query.status === 'string'
-              ? request.query.status
-              : undefined,
-          search:
-            typeof request.query.search === 'string'
-              ? request.query.search
-              : undefined,
-        },
+        parseProductQueryFilter(request.query),
       ),
     );
+    this.http.register('product_get__api_seller_products', async (request) => {
+      const sellerId = request.principal?.sub;
+      if (!sellerId) {
+        throw new UnauthorizedException('Unauthenticated');
+      }
+      return this.products.listBySeller(
+        sellerId,
+        Number(request.query.page ?? 1),
+        Number(request.query.pageSize ?? 20),
+        parseProductQueryFilter(request.query),
+      );
+    });
     this.http.register('product_post__api_products', async (request) =>
       this.products.create(
         request.principal?.sub,
@@ -102,6 +106,16 @@ export class ServiceHandlers implements OnModuleInit {
         );
       },
     );
+    this.http.register(
+      'product_post__api_uploads_cloudinary-signature',
+      async (request) => {
+        const body = request.body as CreateCloudinarySignatureInput;
+        return this.cloudinary.createUploadSignature(
+          request.principal,
+          body.purpose,
+        );
+      },
+    );
     this.events.register('auction.started', async (tx, event) =>
       this.lifecycle.handleAuctionStarted(tx, event),
     );
@@ -109,4 +123,34 @@ export class ServiceHandlers implements OnModuleInit {
       this.lifecycle.handleAuctionEnded(tx, event),
     );
   }
+}
+
+function trimQueryString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0
+    ? value.trim()
+    : undefined;
+}
+
+function parseProductQueryFilter(query?: {
+  categoryId?: unknown;
+  status?: unknown;
+  search?: unknown;
+  sellerId?: unknown;
+  condition?: unknown;
+  hasAppraisal?: unknown;
+  sort?: unknown;
+}) {
+  const sellerId = trimQueryString(query?.sellerId);
+  const condition = trimQueryString(query?.condition);
+  const hasAppraisal = trimQueryString(query?.hasAppraisal);
+  const sort = trimQueryString(query?.sort);
+  return {
+    categoryId: trimQueryString(query?.categoryId),
+    status: trimQueryString(query?.status),
+    search: trimQueryString(query?.search),
+    ...(sellerId !== undefined ? { sellerId } : {}),
+    ...(condition !== undefined ? { condition } : {}),
+    ...(hasAppraisal !== undefined ? { hasAppraisal } : {}),
+    ...(sort !== undefined ? { sort } : {}),
+  };
 }

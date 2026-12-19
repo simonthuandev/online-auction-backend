@@ -27,6 +27,8 @@ export interface OrderResponse {
     status: OrderStatus;
     productTitle: string;
     productThumbnail: string | null;
+    createdAt?: string | null;
+    updatedAt?: string | null;
 }
 
 export interface OrderPageResponse {
@@ -76,7 +78,7 @@ export class OrderQueryService {
         const [orders, total] = await Promise.all([
             this.prisma.order.findMany({
                 where,
-                orderBy: { createdAt: 'desc' },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
                 skip: (page - 1) * pageSize,
                 take: pageSize,
             }),
@@ -125,5 +127,7 @@ export function mapOrderToResponse(order: Order): OrderResponse {
         status: order.status,
         productTitle: order.productTitle,
         productThumbnail: order.productThumbnail ?? null,
+        createdAt: order.createdAt ? order.createdAt.toISOString() : null,
+        updatedAt: order.updatedAt ? order.updatedAt.toISOString() : null,
     };
 }

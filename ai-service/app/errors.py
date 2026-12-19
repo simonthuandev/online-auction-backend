@@ -1,9 +1,10 @@
 import logging
+from collections.abc import Mapping
 from uuid import uuid4
 
 from fastapi import Request
-from fastapi.exceptions import HTTPException
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 logger = logging.getLogger("ai_service")
 
@@ -18,11 +19,12 @@ def error_response(
     status_code: int,
     code: str,
     message: str,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     request_id = request_id_for(request)
     return JSONResponse(
         status_code=status_code,
-        headers={"X-Request-Id": request_id},
+        headers={**(headers or {}), "X-Request-Id": request_id},
         content={
             "code": code,
             "message": message,
@@ -37,8 +39,14 @@ async def handle_http_exception(request: Request, error: Exception) -> JSONRespo
     code, message = {
         401: ("UNAUTHORIZED", "Unauthorized"),
         403: ("FORBIDDEN", "Forbidden"),
+        404: ("NOT_FOUND", "Not found"),
+        405: ("METHOD_NOT_ALLOWED", "Method not allowed"),
     }.get(error.status_code, ("REQUEST_FAILED", "Request failed"))
-    return error_response(request, error.status_code, code, message)
+    return error_response(request, error.status_code, code, message, error.headers)
+
+
+async def handle_validation_error(request: Request, _error: Exception) -> JSONResponse:
+    return error_response(request, 422, "INVALID_REQUEST", "Invalid request")
 
 
 async def handle_unexpected_exception(request: Request, error: Exception) -> JSONResponse:

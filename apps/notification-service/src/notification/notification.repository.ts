@@ -3,7 +3,7 @@ import {
   Prisma,
   type Notification,
 } from '@prisma/client/notification/index.js';
-import type { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 export type NotificationRecord = Notification;
 
@@ -64,5 +64,27 @@ export class NotificationRepository {
     return this.prisma.notification.findFirst({
       where: { id, userId },
     });
+  }
+
+  async markAllAsRead(userId: string): Promise<number> {
+    const result = await this.prisma.notification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true },
+    });
+    return result.count;
+  }
+
+  async deleteById(id: string, userId: string): Promise<boolean> {
+    const result = await this.prisma.notification.deleteMany({
+      where: { id, userId },
+    });
+    return result.count > 0;
+  }
+
+  async deleteAll(userId: string): Promise<number> {
+    const result = await this.prisma.notification.deleteMany({
+      where: { userId },
+    });
+    return result.count;
   }
 }

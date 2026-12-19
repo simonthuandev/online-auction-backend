@@ -21,7 +21,7 @@ services:
     environment:
       WATCH_POLLING: '${WATCH_POLLING:-false}'
       NODE_ENV: 'development'
-      PLATFORM_DEMO_ENABLED: 'true'
+      PLATFORM_DEMO_ENABLED: '${PLATFORM_DEMO_ENABLED:-true}'
     volumes:
       - './apps/auth-service:/app/apps/auth-service'
       - './libs:/app/libs:ro'
@@ -40,7 +40,7 @@ services:
     environment:
       WATCH_POLLING: '${WATCH_POLLING:-false}'
       NODE_ENV: 'development'
-      PLATFORM_DEMO_ENABLED: 'true'
+      PLATFORM_DEMO_ENABLED: '${PLATFORM_DEMO_ENABLED:-true}'
     volumes:
       - './apps/product-service:/app/apps/product-service'
       - './libs:/app/libs:ro'
@@ -59,7 +59,7 @@ services:
     environment:
       WATCH_POLLING: '${WATCH_POLLING:-false}'
       NODE_ENV: 'development'
-      PLATFORM_DEMO_ENABLED: 'true'
+      PLATFORM_DEMO_ENABLED: '${PLATFORM_DEMO_ENABLED:-true}'
     volumes:
       - './apps/auction-service:/app/apps/auction-service'
       - './libs:/app/libs:ro'
@@ -76,7 +76,7 @@ services:
     environment:
       WATCH_POLLING: '${WATCH_POLLING:-false}'
       NODE_ENV: 'development'
-      PLATFORM_DEMO_ENABLED: 'true'
+      PLATFORM_DEMO_ENABLED: '${PLATFORM_DEMO_ENABLED:-true}'
     volumes:
       - './apps/order-service:/app/apps/order-service'
       - './libs:/app/libs:ro'
@@ -95,7 +95,7 @@ services:
     environment:
       WATCH_POLLING: '${WATCH_POLLING:-false}'
       NODE_ENV: 'development'
-      PLATFORM_DEMO_ENABLED: 'true'
+      PLATFORM_DEMO_ENABLED: '${PLATFORM_DEMO_ENABLED:-true}'
     volumes:
       - './apps/payment-service:/app/apps/payment-service'
       - './libs:/app/libs:ro'
@@ -114,7 +114,7 @@ services:
     environment:
       WATCH_POLLING: '${WATCH_POLLING:-false}'
       NODE_ENV: 'development'
-      PLATFORM_DEMO_ENABLED: 'true'
+      PLATFORM_DEMO_ENABLED: '${PLATFORM_DEMO_ENABLED:-true}'
     volumes:
       - './apps/notification-service:/app/apps/notification-service'
       - './libs:/app/libs:ro'
@@ -122,3 +122,11 @@ services:
       - './scripts:/app/scripts:ro'
       - './tsconfig.json:/app/tsconfig.json:ro'
       - './nest-cli.json:/app/nest-cli.json:ro'
+  mailpit:
+    image: 'axllent/mailpit:latest'
+    profiles:
+      - 'mail'
+    restart: 'unless-stopped'
+    ports:
+      - '127.0.0.1:8025:8025'
+      - '127.0.0.1:1025:1025'

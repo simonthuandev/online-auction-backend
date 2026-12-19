@@ -527,7 +527,7 @@ try {
     JSON.stringify(
       {
         at: new Date().toISOString(),
-        scope: 'Platform connectivity only; domain handlers remain 501',
+        scope: 'Platform infrastructure, gateway, Redis, RMQ outbox/DLQ, and socket connectivity checks',
         checks: report,
       },
       null,

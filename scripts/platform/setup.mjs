@@ -33,14 +33,39 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     JWT_KEY_ID: 'auction-dev-v1',
     INTERNAL_AUCTION_KEY: randomBytes(32).toString('hex'),
     INTERNAL_PAYMENT_KEY: randomBytes(32).toString('hex'),
+    INTERNAL_NOTIFICATION_KEY: randomBytes(32).toString('hex'),
     PLATFORM_ADMIN_KEY: randomBytes(32).toString('hex'),
     CORS_ORIGINS: 'http://localhost:3000,http://localhost:5173',
     PLATFORM_DEMO_ENABLED: 'true',
     NODE_ENV: 'development',
     SEED_PASSWORD: randomBytes(16).toString('hex'),
+    CLOUDINARY_FOLDER: 'online-auction',
+    EMAIL_PROVIDER: 'disabled',
+    SMTP_PORT: '587',
+    SMTP_SECURE: 'false',
+    EMAIL_NOTIFY_OUTBID: 'false',
+    EMAIL_ALLOW_TEST_DOMAINS: 'false',
   };
+  const optionalEmptyKeys = [
+    'VNPAY_TMN_CODE',
+    'VNPAY_HASH_SECRET',
+    'VNPAY_PAY_URL',
+    'VNPAY_RETURN_URL',
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_CLIENT_SECRET',
+    'GOOGLE_REDIRECT_URI',
+    'CLOUDINARY_CLOUD_NAME',
+    'CLOUDINARY_API_KEY',
+    'CLOUDINARY_API_SECRET',
+    'EMAIL_FROM',
+    'RESEND_API_KEY',
+    'SMTP_HOST',
+    'SMTP_USER',
+    'SMTP_PASS',
+  ];
   const merged = { ...defaults, ...entries };
   for (const [k, v] of Object.entries(defaults)) if (!merged[k]) merged[k] = v;
+  for (const k of optionalEmptyKeys) if (!(k in merged)) merged[k] = '';
   for (const [i, s] of [
     'auth',
     'product',
@@ -83,7 +108,7 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     ) + '\n',
   );
   const added = Object.entries(merged).filter(
-    ([k]) => !(k in entries) || !entries[k],
+    ([k]) => !(k in entries) || (!entries[k] && !optionalEmptyKeys.includes(k)),
   );
   if (!existsSync(envFile))
     writeFileSync(

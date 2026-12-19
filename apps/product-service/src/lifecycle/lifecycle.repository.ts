@@ -45,7 +45,7 @@ export class LifecycleRepository {
              "reservedAuctionId" = NULL,
              "reservationSnapshot" = NULL,
              "lastAuctionVersion" = $1,
-             "updatedAt" = now()
+             "updatedAt" = timezone('UTC', now())
          WHERE "id" = $2`,
         decision.lastAuctionVersion,
         decision.productId,
@@ -55,7 +55,7 @@ export class LifecycleRepository {
         `UPDATE "Product"
          SET "status" = 'IN_AUCTION'::"ProductStatus",
              "lastAuctionVersion" = $1,
-             "updatedAt" = now()
+             "updatedAt" = timezone('UTC', now())
          WHERE "id" = $2`,
         decision.lastAuctionVersion,
         decision.productId,
@@ -65,7 +65,7 @@ export class LifecycleRepository {
         `UPDATE "Product"
          SET "status" = 'SOLD'::"ProductStatus",
              "lastAuctionVersion" = $1,
-             "updatedAt" = now()
+             "updatedAt" = timezone('UTC', now())
          WHERE "id" = $2`,
         decision.lastAuctionVersion,
         decision.productId,

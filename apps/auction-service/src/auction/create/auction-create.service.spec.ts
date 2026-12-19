@@ -120,6 +120,31 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
 
     it('throws BadRequestException if startTime < now - 5s (Decision #3)', async () => {
       const pastStartTime = new Date(Date.now() - 10000).toISOString();
+      mockDb.transaction.mockImplementationOnce(
+        async (fn: (tx: Transaction) => Promise<unknown>) => {
+          let capturedHash = '';
+          const fakeTx = {
+            execute: vi.fn().mockImplementation((sql: string, ...args: unknown[]) => {
+              if (sql.includes('INSERT INTO "IdempotencyRecord"')) {
+                capturedHash = String(args[4]);
+              }
+              return Promise.resolve(1);
+            }),
+            query: vi.fn().mockImplementation((sql: string) => {
+              if (sql.includes('SELECT "requestHash"')) {
+                return Promise.resolve([
+                  { requestHash: capturedHash, response: null, statusCode: null },
+                ]);
+              }
+              if (sql.includes("SELECT timezone('UTC', now())")) {
+                return Promise.resolve([{ dbNow: new Date() }]);
+              }
+              return Promise.resolve([]);
+            }),
+          };
+          return fn(fakeTx as unknown as Transaction);
+        },
+      );
       await expect(
         createService.createAuction(sellerId, idempotencyKey, {
           ...validBody,
@@ -207,6 +232,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
       expect(result.bidIncrement).toBe(validBody.bidIncrement);
       expect(result.version).toBe(0);
       expect(result.productTitle).toBeNull();
+      expect(result.leadingBidderId).toBeNull();
       expect(result.winnerId).toBeNull();
     });
 
@@ -264,6 +290,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
         endTime: validBody.endTime,
         status: 'INITIALIZING',
         version: 0,
+        leadingBidderId: null,
         winnerId: null,
         finalPrice: null,
       };
@@ -320,6 +347,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
         sellerId: mockAuctionRecord.sellerId,
         productTitle: 'Vintage Mechanical Watch',
         productThumbnail: 'https://example.com/thumb.jpg',
+        categoryId: '50000000-0000-4000-8000-000000000001',
       });
 
       const executeSpy = vi.fn().mockResolvedValue(1);
@@ -350,6 +378,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
         expect.stringContaining("SET status = 'PENDING'"),
         'Vintage Mechanical Watch',
         'https://example.com/thumb.jpg',
+        '50000000-0000-4000-8000-000000000001',
         mockAuctionRecord.id,
       );
     });
@@ -562,6 +591,7 @@ describe('AuctionCreateService & ReservationWorker (Unit Tests)', () => {
         endTime: validBody.endTime,
         status: 'INITIALIZING',
         version: 0,
+        leadingBidderId: null,
         winnerId: null,
         finalPrice: null,
       });

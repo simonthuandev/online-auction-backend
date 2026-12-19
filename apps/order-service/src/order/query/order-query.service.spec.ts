@@ -50,7 +50,7 @@ describe('OrderQueryService', () => {
                 where: {
                     OR: [{ buyerId }, { sellerId: buyerId }],
                 },
-                orderBy: { createdAt: 'desc' },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
                 skip: 0,
                 take: 10,
             });
@@ -60,6 +60,8 @@ describe('OrderQueryService', () => {
             expect(result.page).toBe(1);
             expect(result.pageSize).toBe(10);
             expect(result.items[0].totalAmount).toBe('25000000'); // Phải là chuỗi string
+            expect(result.items[0].createdAt).toBe(mockOrder.createdAt.toISOString());
+            expect(result.items[0].updatedAt).toBe(mockOrder.updatedAt.toISOString());
         });
 
         it('filters orders by valid status', async () => {
@@ -90,6 +92,8 @@ describe('OrderQueryService', () => {
 
             expect(result.id).toBe(orderId);
             expect(result.totalAmount).toBe('25000000');
+            expect(result.createdAt).toBe(mockOrder.createdAt.toISOString());
+            expect(result.updatedAt).toBe(mockOrder.updatedAt.toISOString());
         });
 
         it('allows seller to view order detail', async () => {

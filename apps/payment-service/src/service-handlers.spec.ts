@@ -4,6 +4,7 @@ import { BadRequestException } from '@nestjs/common';
 import { ServiceHandlers } from './service-handlers.js';
 import { PaymentService } from './payment/payment.service.js';
 import { CodService } from './payment/cod/cod.service.js';
+import { VnpayService } from './vnpay/vnpay.service.js';
 
 type TestRequest = {
   params: Record<string, string>;
@@ -11,6 +12,7 @@ type TestRequest = {
   headers: Record<string, string>;
   body: unknown;
   requestId?: string;
+  ip?: string;
   principal?: { sub: string; role: string };
 };
 
@@ -38,6 +40,11 @@ describe('Payment HTTP handlers', () => {
     confirmCodPayment: vi.fn(),
   };
 
+  const vnpayService = {
+    handleIpn: vi.fn(),
+    handleReturn: vi.fn(),
+  };
+
   beforeEach(() => {
     registered.clear();
     vi.clearAllMocks();
@@ -46,15 +53,18 @@ describe('Payment HTTP handlers', () => {
       {} as EventHandlers,
       paymentService as unknown as PaymentService,
       codService as unknown as CodService,
+      vnpayService as unknown as VnpayService,
     ).onModuleInit();
   });
 
-  it('registers payment creation, order payment query, and COD confirmation operations from contract', () => {
+  it('registers all payment, COD, and VNPay operations from contract', () => {
     expect(
       [
         'payment_post__api_payments',
         'payment_get__api_payments_order_orderId',
         'payment_post__api_payments_id_cod_confirm',
+        'payment_get__api_payments_vnpay_ipn',
+        'payment_get__api_payments_vnpay_return',
       ].every((operationId) => registered.has(operationId)),
     ).toBe(true);
   });
@@ -94,7 +104,10 @@ describe('Payment HTTP handlers', () => {
     await handler({
       params: {},
       query: {},
-      headers: { 'idempotency-key': 'idem-key-1' },
+      headers: {
+        'idempotency-key': 'idem-key-1',
+        'x-forwarded-for': '203.0.113.5, 10.0.0.1',
+      },
       body,
       principal,
       requestId: 'req-1',
@@ -105,6 +118,7 @@ describe('Payment HTTP handlers', () => {
       'idem-key-1',
       principal,
       'req-1',
+      '203.0.113.5',
     );
   });
 
@@ -129,11 +143,13 @@ describe('Payment HTTP handlers', () => {
       headers: {},
       body: {},
       principal,
+      ip: '127.0.0.1',
     });
 
     expect(paymentService.getPaymentByOrderId).toHaveBeenCalledWith(
       'ord-1',
       principal,
+      '127.0.0.1',
     );
   });
 
@@ -166,5 +182,46 @@ describe('Payment HTTP handlers', () => {
       principal,
       'req-corr-1',
     );
+  });
+
+  it('delegates VNPay IPN and Return routes to vnpayService', async () => {
+    const ipnHandler = registered.get('payment_get__api_payments_vnpay_ipn');
+    const returnHandler = registered.get(
+      'payment_get__api_payments_vnpay_return',
+    );
+    if (!ipnHandler || !returnHandler) {
+      throw new Error('VNPay handlers not registered');
+    }
+
+    vnpayService.handleIpn.mockResolvedValue({
+      RspCode: '00',
+      Message: 'Confirm Success',
+    });
+    vnpayService.handleReturn.mockReturnValue({
+      RspCode: '00',
+      Message: 'Payment verified',
+    });
+
+    const query = { vnp_TxnRef: 'ref123', vnp_SecureHash: 'abc' };
+    await expect(
+      ipnHandler({
+        params: {},
+        query,
+        headers: {},
+        body: {},
+        requestId: 'req-ipn',
+      }),
+    ).resolves.toEqual({ RspCode: '00', Message: 'Confirm Success' });
+    expect(vnpayService.handleIpn).toHaveBeenCalledWith(query, 'req-ipn');
+
+    await expect(
+      returnHandler({
+        params: {},
+        query,
+        headers: {},
+        body: {},
+      }),
+    ).resolves.toEqual({ RspCode: '00', Message: 'Payment verified' });
+    expect(vnpayService.handleReturn).toHaveBeenCalledWith(query);
   });
 });

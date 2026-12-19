@@ -27,6 +27,11 @@ docker compose ps -a
 npm run db:seed
 npm run platform:check
 npm run platform:smoke
+npm run platform:e2e
+```
+Kiểm tra độ bền phân tán trên stack Compose tách biệt (`PLATFORM_DEMO_ENABLED=false`), xem hướng dẫn chạy demo chi tiết tại [docs/demo-runbook.md](docs/demo-runbook.md):
+```bash
+PLATFORM_TEST_PROJECT=auction-verify-resilience PLATFORM_ENV_FILE=.local/.env.integration npm run platform:e2e:resilience
 ```
 **Không gửi `.env`, `.local/keys/`, token hoặc credential qua Git.** Mỗi máy tự setup. Private key chỉ Auth được mount; không sửa quyền thành đọc công khai để chữa lỗi.
 
@@ -120,7 +125,7 @@ Không dùng `down -v`, `prisma migrate reset` hoặc xóa volume để chữa l
 docker compose -f docker-compose.yml up -d --build
 ```
 
-File gốc không có watcher, source mount, cổng DB/Redis hoặc adapter demo. Auction/Notification có cổng cho socket; HTTP bảo vệ vẫn xác minh JWT khi truy cập trực tiếp. Bản runtime ở Phase 1 vẫn có nghiệp vụ trả 501. Đưa lên môi trường từ xa cần TLS cho REST/socket và origin phù hợp; Compose hiện tại là baseline đóng gói, không tự cấp certificate.
+File gốc không có watcher, source mount, cổng DB/Redis hoặc adapter demo. Auction/Notification có cổng cho socket; HTTP bảo vệ vẫn xác minh JWT khi truy cập trực tiếp. Toàn bộ 42 endpoint hợp đồng trên cả 6 service đều đã được triển khai (`POST /api/payments` với phương thức `VNPAY` trả `501` nếu chưa cấu hình `VNPAY_*`). Đưa lên môi trường từ xa cần TLS cho REST/socket và origin phù hợp; Compose hiện tại là baseline đóng gói, không tự cấp certificate.
 
 ## Kiến trúc và phân công
 
@@ -167,7 +172,9 @@ Socket server nằm trong Auction và Notification, **không có container socke
 
 ## Hợp đồng và chia việc
 
+- Phần AI: [Bản chốt hợp đồng D01](docs/D01_CONTRACT_DECISIONS.md) và [Sheet nhiệm vụ](Task_Plan_AI.xlsx).
 - [Hướng dẫn nhận việc](docs/platform-handover.md)
+- [Kịch bản chạy demo (Runbook)](docs/demo-runbook.md)
 - [Thiết kế dữ liệu](docs/data-model.md)
 - [Sự kiện và Socket.IO](docs/events-and-sockets.md)
 - [Auth](apps/auth-service/README.md), [Product](apps/product-service/README.md), [Auction](apps/auction-service/README.md), [Order](apps/order-service/README.md), [Payment](apps/payment-service/README.md), [Notification](apps/notification-service/README.md)
@@ -176,7 +183,7 @@ OpenAPI JSON trong `contracts/openapi/` là nguồn route/request/response. JSON
 
 ## Chẩn đoán
 
-- `501`: đã tới đúng handler placeholder; xem README service để viết nghiệp vụ.
+- `501`: chưa đăng ký handler placeholder hoặc phương thức `VNPAY` chưa cấu hình đủ 4 biến `VNPAY_*` trong `.env`.
 - `401/403`: gateway có thể trả body rỗng; client dùng HTTP status. Lỗi từ backend có Error envelope. Kiểm tra access token, role hoặc internal key; giả `x-user-id` không có tác dụng.
 - `503 readiness`: database/migration chưa sẵn sàng; xem log service và `*-migrate`.
 - Broker ngừng: HTTP vẫn nhận thao tác outbox; dependency health báo degraded, relay tiếp tục sau reconnect.
@@ -193,7 +200,7 @@ Platform tự động bắt các lỗi ràng buộc Database (từ Prisma ORM, r
 |---|---|---|---|---|
 | `P2002` / `23505` | Unique constraint (unique index, partial unique index) | `409` | `CONFLICT` | `Resource already exists` |
 | `P2003` / `23503` | Foreign key constraint (ràng buộc khóa ngoại) | `409` | `CONFLICT` | `Resource conflict` |
-| `23514` | CHECK constraint (ràng buộc giá trị hợp lệ) | `400` | `INVALID_REQUEST` | `Invalid request` |
+| `23514` / `22003` | CHECK constraint hoặc numeric field overflow | `400` | `INVALID_REQUEST` | `Invalid request` |
 | `P2025` | Record not found (bản ghi cập nhật/xóa không tồn tại) | `404` | `NOT_FOUND` | `Resource not found` |
 
 ```bash

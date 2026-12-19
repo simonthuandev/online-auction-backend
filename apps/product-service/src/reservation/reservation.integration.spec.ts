@@ -123,6 +123,7 @@ describe.skipIf(!integrationEnabled)(
       expect(updatedProduct!.reservationSnapshot).toEqual({
         productTitle: 'Concurrent Antique Clock',
         productThumbnail: 'https://cdn.example.test/clock-primary.jpg',
+        categoryId: category.id,
       });
 
       // Idempotent retry: Calling again with the winning auctionId returns 200 without changing state

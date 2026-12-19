@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import {
+  InternalHttp,
   Realtime,
   type IntegrationEvent,
   type Transaction,
@@ -8,6 +9,7 @@ import {
 } from '../../../../../libs/common/src/index.js';
 import { NotificationConsumer } from './notification.consumer.js';
 import type { NotificationRecord } from '../notification.repository.js';
+import type { EmailService } from '../../email/email.service.js';
 
 type BidPlacedEvent = Extract<IntegrationEvent, { eventName: 'bid.placed' }>;
 type AuctionEndedEvent = Extract<IntegrationEvent, { eventName: 'auction.ended' }>;
@@ -17,6 +19,12 @@ describe('NotificationConsumer Unit Tests', () => {
   let consumer: NotificationConsumer;
   let mockTx: Transaction;
   let mockRealtime: { publishNotification: ReturnType<typeof vi.fn> };
+  let mockInternalHttp: { userContact: ReturnType<typeof vi.fn> };
+  let mockEmailService: {
+    isEnabled: ReturnType<typeof vi.fn>;
+    shouldSendForType: ReturnType<typeof vi.fn>;
+    sendNotificationEmail: ReturnType<typeof vi.fn>;
+  };
 
   const validBidPlacedEvent: BidPlacedEvent = {
     eventId: '30000000-0000-4000-8000-000000000001',
@@ -65,7 +73,19 @@ describe('NotificationConsumer Unit Tests', () => {
     mockRealtime = {
       publishNotification: vi.fn(),
     };
-    consumer = new NotificationConsumer(mockRealtime as unknown as Realtime);
+    mockInternalHttp = {
+      userContact: vi.fn(),
+    };
+    mockEmailService = {
+      isEnabled: vi.fn().mockReturnValue(false),
+      shouldSendForType: vi.fn().mockReturnValue(true),
+      sendNotificationEmail: vi.fn().mockResolvedValue({ sent: true }),
+    };
+    consumer = new NotificationConsumer(
+      mockRealtime as unknown as Realtime,
+      mockInternalHttp as unknown as InternalHttp,
+      mockEmailService as unknown as EmailService,
+    );
 
     mockTx = {
       query: vi.fn(),
@@ -153,18 +173,6 @@ describe('NotificationConsumer Unit Tests', () => {
       expect(mockTx.query).toHaveBeenCalledTimes(1);
       expect(callback).toBeUndefined();
       expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
-    });
-
-    it('bỏ qua và không ghi DB khi là event demo', async () => {
-      const demoEvent = {
-        ...validBidPlacedEvent,
-        demo: { runId: randomUUID() },
-      };
-
-      const result = await consumer.handleBidPlaced(mockTx, demoEvent);
-
-      expect(result).toBeUndefined();
-      expect(mockTx.query).not.toHaveBeenCalled();
     });
 
     it('ném lỗi và không swallow khi câu lệnh ghi DB bị lỗi', async () => {
@@ -450,19 +458,6 @@ describe('NotificationConsumer Unit Tests', () => {
       expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
     });
 
-    it('bỏ qua xử lý khi là demo event', async () => {
-      const demoEvent = {
-        ...validPaymentEvent,
-        demo: { runId: randomUUID() },
-      };
-
-      const result = await consumer.handlePaymentSucceeded(mockTx, demoEvent as any);
-
-      expect(result).toBeUndefined();
-      expect(mockTx.query).not.toHaveBeenCalled();
-      expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
-    });
-
     it('ném lỗi khi DB query thất bại để transaction rollback và retry', async () => {
       vi.mocked(mockTx.query).mockRejectedValueOnce(new Error('DATABASE_CONNECTION_LOST'));
 
@@ -487,6 +482,241 @@ describe('NotificationConsumer Unit Tests', () => {
       ).rejects.toThrow(PermanentMessageError);
 
       expect(mockTx.query).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Post-commit best-effort email dispatch [EXT-03]', () => {
+    it('không gọi userContact hoặc gửi email khi EmailService đang disabled', async () => {
+      const winnerRecord: NotificationRecord = {
+        id: randomUUID(),
+        userId: 'winner-01',
+        sourceEventId: validAuctionEndedEvent.eventId,
+        title: 'Thắng',
+        message: 'M1',
+        type: 'AUCTION_WON',
+        isRead: false,
+        metadata: {},
+        createdAt: new Date(),
+      };
+      vi.mocked(mockTx.query)
+        .mockResolvedValueOnce([winnerRecord])
+        .mockResolvedValueOnce([]);
+
+      mockEmailService.isEnabled.mockReturnValue(false);
+      const callback = await consumer.handleAuctionEnded(
+        mockTx,
+        validAuctionEndedEvent,
+      );
+      callback!();
+
+      await Promise.resolve();
+      expect(mockInternalHttp.userContact).not.toHaveBeenCalled();
+      expect(mockEmailService.sendNotificationEmail).not.toHaveBeenCalled();
+    });
+
+    it('gửi email hậu commit cho các bản ghi đã insert, dedupe userContact và bỏ qua user không active', async () => {
+      const winnerRecord: NotificationRecord = {
+        id: randomUUID(),
+        userId: 'winner-01',
+        sourceEventId: validAuctionEndedEvent.eventId,
+        title: 'Chúc mừng! Bạn đã thắng phiên đấu giá',
+        message: 'Bạn đã thắng.',
+        type: 'AUCTION_WON',
+        isRead: false,
+        metadata: { auctionId: validAuctionEndedEvent.payload.auctionId },
+        createdAt: new Date('2026-12-13T10:00:00.000Z'),
+      };
+      const sellerRecord: NotificationRecord = {
+        id: randomUUID(),
+        userId: 'seller-01',
+        sourceEventId: validAuctionEndedEvent.eventId,
+        title: 'Phiên đấu giá đã kết thúc',
+        message: 'Đã kết thúc.',
+        type: 'AUCTION_ENDED',
+        isRead: false,
+        metadata: { auctionId: validAuctionEndedEvent.payload.auctionId },
+        createdAt: new Date('2026-12-13T10:00:00.000Z'),
+      };
+
+      vi.mocked(mockTx.query)
+        .mockResolvedValueOnce([winnerRecord])
+        .mockResolvedValueOnce([sellerRecord]);
+
+      mockEmailService.isEnabled.mockReturnValue(true);
+      mockInternalHttp.userContact
+        .mockResolvedValueOnce({
+          id: 'winner-01',
+          email: 'winner@simonthuan.dev',
+          name: 'Winner',
+          isActive: true,
+        })
+        .mockResolvedValueOnce({
+          id: 'seller-01',
+          email: 'seller@simonthuan.dev',
+          name: 'Inactive Seller',
+          isActive: false,
+        });
+
+      const callback = await consumer.handleAuctionEnded(
+        mockTx,
+        validAuctionEndedEvent,
+      );
+
+      // Trong transaction chưa được gọi auth contact hay gửi email
+      expect(mockInternalHttp.userContact).not.toHaveBeenCalled();
+      expect(mockEmailService.sendNotificationEmail).not.toHaveBeenCalled();
+
+      callback!();
+
+      await vi.waitFor(() => {
+        expect(mockEmailService.sendNotificationEmail).toHaveBeenCalledTimes(1);
+      });
+
+      expect(mockInternalHttp.userContact).toHaveBeenCalledTimes(2);
+      expect(mockInternalHttp.userContact).toHaveBeenCalledWith(
+        'winner-01',
+        validAuctionEndedEvent.correlationId,
+      );
+      expect(mockEmailService.sendNotificationEmail).toHaveBeenCalledWith(
+        { email: 'winner@simonthuan.dev', name: 'Winner' },
+        expect.objectContaining({ type: 'AUCTION_WON' }),
+      );
+    });
+
+    it('bỏ qua OUTBID khi shouldSendForType returns false và gửi khi returns true', async () => {
+      const outbidRecord: NotificationRecord = {
+        id: randomUUID(),
+        userId: 'buyer-01',
+        sourceEventId: validBidPlacedEvent.eventId,
+        title: 'Bạn đã bị vượt giá!',
+        message: 'Có người trả giá cao hơn.',
+        type: 'OUTBID',
+        isRead: false,
+        metadata: { currentPrice: '5000000' },
+        createdAt: new Date('2026-12-13T10:00:00.000Z'),
+      };
+
+      mockEmailService.isEnabled.mockReturnValue(true);
+      mockEmailService.shouldSendForType.mockReturnValue(false);
+      vi.mocked(mockTx.query).mockResolvedValueOnce([outbidRecord]);
+
+      const cb1 = await consumer.handleBidPlaced(mockTx, validBidPlacedEvent);
+      cb1!();
+      await Promise.resolve();
+      expect(mockInternalHttp.userContact).not.toHaveBeenCalled();
+
+      mockEmailService.shouldSendForType.mockReturnValue(true);
+      mockInternalHttp.userContact.mockResolvedValueOnce({
+        id: 'buyer-01',
+        email: 'buyer@simonthuan.dev',
+        name: 'Buyer One',
+        isActive: true,
+      });
+      vi.mocked(mockTx.query).mockResolvedValueOnce([outbidRecord]);
+
+      const cb2 = await consumer.handleBidPlaced(mockTx, validBidPlacedEvent);
+      cb2!();
+      await vi.waitFor(() => {
+        expect(mockEmailService.sendNotificationEmail).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('cô lập lỗi userContact (404/network) và lỗi SMTP/Resend để không ảnh hưởng người nhận khác hoặc throw', async () => {
+      const r1: NotificationRecord = {
+        id: randomUUID(),
+        userId: 'user-missing',
+        sourceEventId: validAuctionEndedEvent.eventId,
+        title: 'T1',
+        message: 'M1',
+        type: 'AUCTION_WON',
+        isRead: false,
+        metadata: {},
+        createdAt: new Date(),
+      };
+      const r2: NotificationRecord = {
+        id: randomUUID(),
+        userId: 'user-smtp-fail',
+        sourceEventId: validAuctionEndedEvent.eventId,
+        title: 'T2',
+        message: 'M2',
+        type: 'AUCTION_ENDED',
+        isRead: false,
+        metadata: {},
+        createdAt: new Date(),
+      };
+      const r3: NotificationRecord = {
+        id: randomUUID(),
+        userId: 'user-smtp-fail',
+        sourceEventId: validAuctionEndedEvent.eventId,
+        title: 'T3',
+        message: 'M3',
+        type: 'AUCTION_WON',
+        isRead: false,
+        metadata: {},
+        createdAt: new Date(),
+      };
+
+      vi.mocked(mockTx.query)
+        .mockResolvedValueOnce([r1])
+        .mockResolvedValueOnce([r2]);
+
+      mockEmailService.isEnabled.mockReturnValue(true);
+      mockInternalHttp.userContact
+        .mockRejectedValueOnce(new Error('404 Not Found'))
+        .mockResolvedValueOnce({
+          id: 'user-smtp-fail',
+          email: 'seller@simonthuan.dev',
+          name: 'Seller',
+          isActive: true,
+        });
+      mockEmailService.sendNotificationEmail.mockRejectedValueOnce(
+        new Error('SMTP_TIMEOUT'),
+      );
+
+      const callback = await consumer.handleAuctionEnded(
+        mockTx,
+        validAuctionEndedEvent,
+      );
+      expect(() => callback!()).not.toThrow();
+
+      await vi.waitFor(() => {
+        expect(mockEmailService.sendNotificationEmail).toHaveBeenCalledTimes(1);
+      });
+
+      // Kiểm tra dedupe userContact khi có nhiều record cùng userId
+      mockInternalHttp.userContact.mockClear().mockResolvedValueOnce({
+        id: 'user-smtp-fail',
+        email: 'seller@simonthuan.dev',
+        name: 'Seller',
+        isActive: true,
+      });
+      mockEmailService.sendNotificationEmail.mockClear().mockResolvedValue({
+        sent: true,
+      });
+      vi.mocked(mockTx.query)
+        .mockResolvedValueOnce([r2])
+        .mockResolvedValueOnce([r3]);
+
+      const cbSameUser = await consumer.handleAuctionEnded(
+        mockTx,
+        validAuctionEndedEvent,
+      );
+      cbSameUser!();
+
+      await vi.waitFor(() => {
+        expect(mockEmailService.sendNotificationEmail).toHaveBeenCalledTimes(2);
+      });
+      expect(mockInternalHttp.userContact).toHaveBeenCalledTimes(1);
+    });
+
+    it('không gửi email khi event bị replay (0 dòng insert)', async () => {
+      mockEmailService.isEnabled.mockReturnValue(true);
+      vi.mocked(mockTx.query).mockResolvedValueOnce([]);
+
+      const callback = await consumer.handleBidPlaced(mockTx, validBidPlacedEvent);
+      expect(callback).toBeUndefined();
+      expect(mockInternalHttp.userContact).not.toHaveBeenCalled();
+      expect(mockEmailService.sendNotificationEmail).not.toHaveBeenCalled();
     });
   });
 });

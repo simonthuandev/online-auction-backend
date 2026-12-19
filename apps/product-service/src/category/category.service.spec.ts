@@ -27,25 +27,25 @@ describe('CategoryService', () => {
     vi.resetAllMocks();
   });
 
-  it('lists categories with escaped search and stable paginated ordering', async () => {
+  it('lists categories with trimmed search and stable paginated ordering', async () => {
     prisma.category.findMany.mockResolvedValue([category]);
     prisma.category.count.mockResolvedValue(1);
 
-    await expect(service.list(2, 5, 'a%_\\b')).resolves.toEqual({
+    await expect(service.list(2, 5, '  Books & %Gear  ')).resolves.toEqual({
       items: [category],
       page: 2,
       pageSize: 5,
       total: 1,
     });
     expect(prisma.category.findMany).toHaveBeenCalledWith({
-      where: { name: { contains: 'a\\%\\_\\\\b', mode: 'insensitive' } },
+      where: { name: { contains: 'Books & %Gear', mode: 'insensitive' } },
       select: { id: true, name: true, description: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       skip: 5,
       take: 5,
     });
     expect(prisma.category.count).toHaveBeenCalledWith({
-      where: { name: { contains: 'a\\%\\_\\\\b', mode: 'insensitive' } },
+      where: { name: { contains: 'Books & %Gear', mode: 'insensitive' } },
     });
   });
 

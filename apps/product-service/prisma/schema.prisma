@@ -39,6 +39,8 @@ model Product {
   description String
   condition ProductCondition @default(NEW)
   status ProductStatus @default(DRAFT)
+  specifications Json?
+  appraisal Json?
   reservedAuctionId String? @unique
   reservationSnapshot Json?
   lastAuctionVersion Int @default(0)

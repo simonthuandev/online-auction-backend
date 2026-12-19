@@ -6,6 +6,11 @@ import {
 } from '@nestjs/common';
 import { HttpHandlers, EventHandlers, type AuthRequest } from '@app/common';
 import { UsersService } from './users/users.service.js';
+import { AuthService } from './auth/auth.service.js';
+import {
+  GoogleOAuthService,
+  type GoogleAuthInput,
+} from './auth/google-oauth.service.js';
 
 /** Register service-owned business handlers here; infrastructure is already wired. */
 @Injectable()
@@ -14,9 +19,34 @@ export class ServiceHandlers implements OnModuleInit {
     private readonly http: HttpHandlers,
     private readonly events: EventHandlers,
     private readonly users: UsersService,
+    private readonly auth: AuthService,
+    private readonly googleOAuth: GoogleOAuthService,
   ) {}
 
   onModuleInit() {
+    this.http.register(
+      'auth_get__api_auth_google_url',
+      async (request: AuthRequest) => {
+        const redirectUri =
+          typeof request.query.redirectUri === 'string'
+            ? request.query.redirectUri
+            : undefined;
+        const state =
+          typeof request.query.state === 'string'
+            ? request.query.state
+            : undefined;
+        return this.googleOAuth.getAuthorizeUrl(redirectUri, state);
+      },
+    );
+
+    this.http.register(
+      'auth_post__api_auth_google',
+      async (request: AuthRequest) => {
+        const body = (request.body || {}) as GoogleAuthInput;
+        return this.auth.loginWithGoogle(body);
+      },
+    );
+
     this.http.register('auth_get__api_auth_me', async (request: AuthRequest) => {
       const userId = request.principal?.sub;
       if (!userId) {
@@ -34,6 +64,21 @@ export class ServiceHandlers implements OnModuleInit {
     });
 
     this.http.register(
+      'auth_get__api_admin_users',
+      async (request: AuthRequest) => {
+        const adminId = request.principal?.sub;
+        const role = request.principal?.role;
+        if (!adminId) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        if (role !== 'ADMIN') {
+          throw new ForbiddenException('Admin access required');
+        }
+        return this.users.listUsers(request.query || {});
+      },
+    );
+
+    this.http.register(
       'auth_patch__api_admin_users_id_role',
       async (request: AuthRequest) => {
         const adminId = request.principal?.sub;
@@ -49,6 +94,39 @@ export class ServiceHandlers implements OnModuleInit {
           role: 'USER' | 'SELLER' | 'ADMIN';
         };
         return this.users.updateUserRole(adminId, targetUserId, newRole);
+      },
+    );
+
+    this.http.register(
+      'auth_patch__api_admin_users_id_status',
+      async (request: AuthRequest) => {
+        const adminId = request.principal?.sub;
+        const role = request.principal?.role;
+        if (!adminId) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        if (role !== 'ADMIN') {
+          throw new ForbiddenException('Admin access required');
+        }
+        const targetUserId = String(request.params.id);
+        const { isActive } = (request.body || {}) as { isActive: boolean };
+        return this.users.updateUserStatus(adminId, targetUserId, isActive);
+      },
+    );
+
+    this.http.register(
+      'auth_get__api_users_id_public',
+      async (request: AuthRequest) => {
+        const targetUserId = String(request.params.id);
+        return this.users.getPublicProfile(targetUserId);
+      },
+    );
+
+    this.http.register(
+      'auth_get__internal_auth_users_id_contact',
+      async (request: AuthRequest) => {
+        const targetUserId = String(request.params.id);
+        return this.users.getContactById(targetUserId);
       },
     );
   }

@@ -58,6 +58,19 @@ describe('Auction Bid (Unit Tests)', () => {
       ).toThrow(BadRequestException);
     });
 
+    it('passes for PostgreSQL NUMERIC(18,2)::text formatted values ending in .00', () => {
+      expect(() =>
+        validateBidRules({
+          ...baseInput,
+          startingPrice: '100000.00',
+          currentPrice: '150000.00',
+          bidIncrement: '10000.00',
+          leadingBidderId: '10000000-0000-4000-8000-000000000099',
+          amount: '160000',
+        }),
+      ).not.toThrow();
+    });
+
     it('passes for a valid subsequent bid matching currentPrice + bidIncrement', () => {
       expect(() =>
         validateBidRules({

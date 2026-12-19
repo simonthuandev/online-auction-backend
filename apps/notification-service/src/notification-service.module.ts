@@ -6,6 +6,7 @@ import { PrismaService } from './prisma/prisma.service.js';
 import { NotificationService } from './notification/notification.service.js';
 import { NotificationRepository } from './notification/notification.repository.js';
 import { NotificationConsumer } from './notification/consumers/notification.consumer.js';
+import { EmailService } from './email/email.service.js';
 
 @Module({
   providers: [
@@ -13,8 +14,10 @@ import { NotificationConsumer } from './notification/consumers/notification.cons
     NotificationService,
     NotificationRepository,
     NotificationConsumer,
+    EmailService,
   ],
   imports: [
+    PrismaModule,
     PlatformModule.register(PrismaModule, {
       provide: PLATFORM_DB,
       inject: [PrismaService],

@@ -16,10 +16,16 @@ describe('UsersService (Unit Tests)', () => {
   let mockPrisma: {
     user: {
       findUnique: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
     };
+    refreshToken: {
+      updateMany: ReturnType<typeof vi.fn>;
+    };
+    $transaction: ReturnType<typeof vi.fn>;
+    $queryRaw: ReturnType<typeof vi.fn>;
   };
 
   const sampleDbUser = {
@@ -48,10 +54,16 @@ describe('UsersService (Unit Tests)', () => {
     mockPrisma = {
       user: {
         findUnique: vi.fn(),
+        findMany: vi.fn(),
         update: vi.fn(),
         create: vi.fn(),
         count: vi.fn(),
       },
+      refreshToken: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      $transaction: vi.fn((fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma)),
+      $queryRaw: vi.fn().mockResolvedValue([]),
     };
     service = new UsersService(mockPrisma as unknown as PrismaService);
   });
@@ -329,8 +341,10 @@ describe('UsersService (Unit Tests)', () => {
         ),
       ).rejects.toThrow(ConflictException);
 
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
       expect(mockPrisma.user.count).toHaveBeenCalledWith({
-        where: { role: 'ADMIN' },
+        where: { role: 'ADMIN', isActive: true },
       });
     });
 
@@ -357,6 +371,58 @@ describe('UsersService (Unit Tests)', () => {
     });
   });
 
+  describe('getContactById [EXT-03]', () => {
+    it('returns active contact payload and strips sensitive fields', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: sampleDbUser.id,
+        email: sampleDbUser.email,
+        name: sampleDbUser.name,
+        isActive: true,
+      });
+
+      const result = await service.getContactById(sampleDbUser.id);
+
+      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: sampleDbUser.id },
+        select: { id: true, email: true, name: true, isActive: true },
+      });
+      expect(result).toEqual({
+        id: sampleDbUser.id,
+        email: 'test@auction.test',
+        name: 'Test User',
+        isActive: true,
+      });
+      expect((result as Record<string, unknown>).password).toBeUndefined();
+      expect((result as Record<string, unknown>).googleId).toBeUndefined();
+      expect((result as Record<string, unknown>).role).toBeUndefined();
+    });
+
+    it('returns isActive: false instead of throwing for inactive users', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: sampleDbUser.id,
+        email: sampleDbUser.email,
+        name: sampleDbUser.name,
+        isActive: false,
+      });
+
+      const result = await service.getContactById(sampleDbUser.id);
+      expect(result).toEqual({
+        id: sampleDbUser.id,
+        email: 'test@auction.test',
+        name: 'Test User',
+        isActive: false,
+      });
+    });
+
+    it('throws 404 NotFoundException if target user does not exist', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(service.getContactById('missing-user-id')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('ServiceHandlers integration', () => {
     it('registers GET/PATCH /api/auth/me and PATCH /api/admin/users/:id/role operations', async () => {
       const http = new HttpHandlers();
@@ -374,10 +440,28 @@ describe('UsersService (Unit Tests)', () => {
       const getHandler = http.get('auth_get__api_auth_me');
       const patchHandler = http.get('auth_patch__api_auth_me');
       const adminRoleHandler = http.get('auth_patch__api_admin_users_id_role');
+      const contactHandler = http.get('auth_get__internal_auth_users_id_contact');
 
       expect(getHandler).toBeDefined();
       expect(patchHandler).toBeDefined();
       expect(adminRoleHandler).toBeDefined();
+      expect(contactHandler).toBeDefined();
+
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: sampleDbUser.id,
+        email: sampleDbUser.email,
+        name: sampleDbUser.name,
+        isActive: true,
+      });
+      const contactRes = await contactHandler!({
+        params: { id: sampleDbUser.id },
+      } as unknown as Parameters<typeof contactHandler>[0]);
+      expect(contactRes).toEqual({
+        id: sampleDbUser.id,
+        email: sampleDbUser.email,
+        name: sampleDbUser.name,
+        isActive: true,
+      });
 
       // GET calls
       const getRes = await getHandler!({
@@ -442,6 +526,146 @@ describe('UsersService (Unit Tests)', () => {
           body: { role: 'SELLER' },
         } as unknown as Parameters<typeof adminRoleHandler>[0]),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('listUsers & updateUserStatus', () => {
+    it('lists paginated users with role, isActive, isEmailVerified, and search filters', async () => {
+      mockPrisma.user.findMany.mockResolvedValue([sampleDbUser]);
+      mockPrisma.user.count.mockResolvedValue(1);
+
+      const result = await service.listUsers({
+        page: '2',
+        pageSize: '10',
+        search: 'test@auction.test',
+        role: 'USER',
+        isActive: 'true',
+        isEmailVerified: 'true',
+      });
+
+      expect(mockPrisma.user.findMany).toHaveBeenCalledWith({
+        where: {
+          role: 'USER',
+          isActive: true,
+          isEmailVerified: true,
+          OR: [
+            { name: { contains: 'test@auction.test', mode: 'insensitive' } },
+            { email: { contains: 'test@auction.test', mode: 'insensitive' } },
+          ],
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: 10,
+        take: 10,
+      });
+      expect(result).toEqual({
+        items: [
+          {
+            id: sampleDbUser.id,
+            email: sampleDbUser.email,
+            name: sampleDbUser.name,
+            role: 'USER',
+            avatarUrl: sampleDbUser.avatarUrl,
+            provider: 'LOCAL',
+            isActive: true,
+            isEmailVerified: true,
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        page: 2,
+        pageSize: 10,
+        total: 1,
+      });
+    });
+
+    it('rejects invalid query filter values with BadRequestException', async () => {
+      await expect(service.listUsers({ isActive: 'maybe' })).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.listUsers({ role: 'SUPERUSER' })).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('deactivates user and revokes all active refresh tokens', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(sampleDbUser);
+      mockPrisma.user.update.mockResolvedValue({ ...sampleDbUser, isActive: false });
+
+      const result = await service.updateUserStatus(
+        sampleAdmin.id,
+        sampleDbUser.id,
+        false,
+      );
+
+      expect(result.isActive).toBe(false);
+      expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: sampleDbUser.id, isRevoked: false },
+        data: { isRevoked: true },
+      });
+    });
+
+    it('rejects self-deactivation and deactivating last active admin with ConflictException', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(sampleAdmin);
+      await expect(
+        service.updateUserStatus(sampleAdmin.id, sampleAdmin.id, false),
+      ).rejects.toThrow(ConflictException);
+
+      const otherAdmin = {
+        ...sampleAdmin,
+        id: '20000000-0000-4000-8000-000000000002',
+      };
+      mockPrisma.user.findUnique.mockResolvedValue(otherAdmin);
+      mockPrisma.user.count.mockResolvedValue(1);
+      await expect(
+        service.updateUserStatus(sampleAdmin.id, otherAdmin.id, false),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('throws NotFoundException when target user does not exist', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      await expect(
+        service.updateUserStatus(sampleAdmin.id, 'missing-id', false),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('getPublicProfile', () => {
+    it('returns sanitized public profile without email, password, or provider', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: sampleDbUser.id,
+        name: 'Chronos Luxury',
+        avatarUrl: 'https://cdn.example.test/chronos.png',
+        role: 'SELLER',
+        isEmailVerified: true,
+        createdAt: new Date('2026-03-15T10:00:00.000Z'),
+      });
+
+      const result = await service.getPublicProfile(sampleDbUser.id);
+
+      expect(result).toEqual({
+        id: sampleDbUser.id,
+        name: 'Chronos Luxury',
+        avatarUrl: 'https://cdn.example.test/chronos.png',
+        role: 'SELLER',
+        isVerified: true,
+        joinedAt: '2026-03-15T10:00:00.000Z',
+      });
+      expect((result as unknown as Record<string, unknown>).email).toBeUndefined();
+      expect((result as unknown as Record<string, unknown>).password).toBeUndefined();
+      expect((result as unknown as Record<string, unknown>).isActive).toBeUndefined();
+    });
+
+    it('rejects malformed UUID with BadRequestException', async () => {
+      await expect(service.getPublicProfile('not-a-uuid')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException when user does not exist', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      await expect(service.getPublicProfile(sampleDbUser.id)).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 });

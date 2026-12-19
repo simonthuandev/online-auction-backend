@@ -3,12 +3,14 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from app.config import Settings, get_settings
-from app.errors import handle_http_exception, handle_unexpected_exception
+from app.errors import handle_http_exception, handle_unexpected_exception, handle_validation_error
 from app.logging_config import configure_logging
 from app.messaging.consumer import RabbitMQConsumer
 from app.messaging.handlers import register_temporary_handlers
@@ -53,6 +55,7 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
     )
     application.include_router(health_router)
     application.add_exception_handler(HTTPException, handle_http_exception)
+    application.add_exception_handler(RequestValidationError, handle_validation_error)
     application.add_exception_handler(Exception, handle_unexpected_exception)
 
     @application.middleware("http")

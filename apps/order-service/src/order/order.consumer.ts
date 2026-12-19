@@ -49,6 +49,12 @@ export class OrderConsumer {
             );
         }
 
+        if (payload.currency !== 'VND') {
+            throw new PermanentMessageError(
+                `INVALID_ORDER_PAYLOAD: Unsupported currency ${String(payload.currency)}`,
+            );
+        }
+
         // Kiểm tra giá chốt (finalPrice phải > 0)
         let amount: bigint;
         try {
@@ -73,7 +79,7 @@ export class OrderConsumer {
         "totalAmount", "currency", "status", "productTitle", "productThumbnail",
         "createdAt", "updatedAt"
       ) VALUES (
-        $1, $2, $3, $4, $5, $6::numeric, $7, 'PENDING_PAYMENT'::"OrderStatus", $8, $9, now(), now()
+        $1, $2, $3, $4, $5, $6::numeric, $7, 'PENDING_PAYMENT'::"OrderStatus", $8, $9, timezone('UTC', now()), timezone('UTC', now())
       ) ON CONFLICT ("auctionId") DO NOTHING`,
             randomUUID(),
             payload.auctionId,

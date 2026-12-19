@@ -46,7 +46,7 @@ Payment hỗ trợ `COD` (tiền mặt khi nhận hàng) và `VNPAY`. Event COD 
 
 ## Socket.IO
 
-Hai server độc lập chạy trong Auction/Notification; không đi qua KrakenD CE. Namespace `/auctions` và `/notifications`, path `/socket.io`, WebSocket transport. Token access RS256 truyền bằng `auth.token`.
+Hai server độc lập chạy trong Auction/Notification; không đi qua KrakenD CE. Namespace `/auctions` và `/notifications`, path `/socket.io`, WebSocket transport. Token access RS256 truyền bằng `auth.token`: `/notifications` luôn bắt buộc token hợp lệ; `/auctions` cho phép kết nối guest read-only khi không truyền token (nếu có truyền token thì vẫn xác thực RS256 và từ chối nếu không hợp lệ).
 
 ```ts
 import { io } from 'socket.io-client';

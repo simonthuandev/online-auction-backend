@@ -26,6 +26,7 @@ describe('ProductService', () => {
     delete: vi.fn(),
     findById: vi.fn(),
     list: vi.fn(),
+    listBySeller: vi.fn(),
   };
   const service = new ProductService(products as unknown as ProductRepository);
   const category = {
@@ -63,6 +64,7 @@ describe('ProductService', () => {
     products.delete.mockResolvedValue(product);
     products.findById.mockResolvedValue(product);
     products.list.mockResolvedValue({ items: [product], total: 1 });
+    products.listBySeller.mockResolvedValue({ items: [product], total: 1 });
   });
 
   it('creates a DRAFT/NEW product using the authenticated seller identity', async () => {
@@ -192,6 +194,18 @@ describe('ProductService', () => {
     expect(products.list).not.toHaveBeenCalled();
   });
 
+  it('ignores empty status/categoryId/search filters and rejects non-UUID categoryId', async () => {
+    await service.list(1, 20, { status: '', categoryId: '   ', search: '  ' });
+    expect(products.list).toHaveBeenCalledWith(1, 20, {
+      categoryId: undefined,
+      search: undefined,
+    });
+
+    await expect(
+      service.list(1, 20, { categoryId: 'not-a-uuid' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('maps detail fields explicitly and includes category and images only', async () => {
     products.findById.mockResolvedValue({
       ...product,
@@ -236,5 +250,220 @@ describe('ProductService', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(products.replaceImages).toHaveBeenCalledTimes(1);
+  });
+
+  it('trims title/description and rejects empty strings or empty PATCH payload', async () => {
+    await service.create('seller-a', {
+      categoryId: category.id,
+      title: '  Camera  ',
+      description: '  Film camera  ',
+    });
+    expect(products.create).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        title: 'Camera',
+        description: 'Film camera',
+      }),
+    );
+
+    await expect(
+      service.create('seller-a', {
+        categoryId: category.id,
+        title: '   ',
+        description: 'Film camera',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.create('seller-a', {
+        categoryId: category.id,
+        title: 'Camera',
+        description: '   ',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.update('product-id', 'seller-a', {}),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.update('product-id', 'seller-a', { title: '   ' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.update('product-id', 'seller-a', { description: '   ' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await service.update('product-id', 'seller-a', {
+      title: '  Updated Camera  ',
+      description: '  Mint  ',
+    });
+    expect(products.update).toHaveBeenCalledWith(tx, 'product-id', {
+      title: 'Updated Camera',
+      description: 'Mint',
+    });
+  });
+
+  it('lists seller products including DRAFT and omits internal reservation fields', async () => {
+    const response = await service.listBySeller('seller-a', 1, 20, {
+      status: 'DRAFT',
+    });
+
+    expect(products.listBySeller).toHaveBeenCalledWith('seller-a', 1, 20, {
+      categoryId: undefined,
+      search: undefined,
+      status: 'DRAFT',
+    });
+    expect(response.total).toBe(1);
+    expect(response.items).toHaveLength(1);
+    expect(response.items[0]).toMatchObject({
+      id: 'product-id',
+      sellerId: 'seller-a',
+      status: 'DRAFT',
+      category,
+    });
+    expect(response.items[0]).not.toHaveProperty('reservedAuctionId');
+    expect(response.items[0]).not.toHaveProperty('reservationSnapshot');
+    expect(response.items[0]).not.toHaveProperty('lastAuctionVersion');
+  });
+
+  it.each(['DRAFT', 'READY', 'RESERVED', 'IN_AUCTION', 'SOLD'] as const)(
+    'allows filtering seller products by status %s',
+    async (status) => {
+      const validCategoryId = '11111111-1111-4111-8111-111111111111';
+      await service.listBySeller('seller-a', 2, 10, {
+        categoryId: ` ${validCategoryId} `,
+        status,
+        search: '  Film  ',
+      });
+
+      expect(products.listBySeller).toHaveBeenCalledWith('seller-a', 2, 10, {
+        categoryId: validCategoryId,
+        status,
+        search: 'Film',
+      });
+    },
+  );
+
+  it('ignores blank filters and validates sellerId, categoryId, and status on listBySeller', async () => {
+    await service.listBySeller('seller-a', 1, 20, {
+      status: ' ',
+      categoryId: '   ',
+      search: '  ',
+    });
+    expect(products.listBySeller).toHaveBeenCalledWith('seller-a', 1, 20, {
+      categoryId: undefined,
+      search: undefined,
+    });
+
+    await expect(
+      service.listBySeller(undefined, 1, 20, {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.listBySeller('', 1, 20, {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.listBySeller('seller-a', 1, 20, { categoryId: 'not-a-uuid' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.listBySeller('seller-a', 1, 20, { status: 'INVALID' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('validates and maps specifications and optional appraisal document', async () => {
+    const specs = [
+      { label: 'Đường kính', value: '41 mm' },
+      { label: 'Bộ máy', value: 'Calibre 3235' },
+    ];
+    const appraisal = {
+      documentUrl: 'https://drive.google.com/file/d/abc123/view',
+      title: 'Biên bản VN-2026',
+      issuer: 'Viện Ngọc học',
+      issuedAt: '2026-05-01',
+    };
+    products.create.mockResolvedValueOnce({
+      ...product,
+      specifications: specs,
+      appraisal,
+    } as unknown as ProductRecord);
+
+    const created = await service.create('seller-a', {
+      categoryId: category.id,
+      title: 'Rolex Submariner',
+      description: '## Chi tiết\nChính hãng',
+      specifications: [{ label: ' Đường kính ', value: ' 41 mm ' }, specs[1]],
+      appraisal: {
+        documentUrl: ' https://drive.google.com/file/d/abc123/view ',
+        title: ' Biên bản VN-2026 ',
+        issuer: ' Viện Ngọc học ',
+        issuedAt: ' 2026-05-01 ',
+      },
+    });
+
+    expect(created.specifications).toEqual(specs);
+    expect(created.appraisal).toEqual(appraisal);
+
+    await expect(
+      service.create('seller-a', {
+        categoryId: category.id,
+        title: 'Bad URL',
+        description: 'Desc',
+        appraisal: { documentUrl: 'javascript:alert(1)' },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.create('seller-a', {
+        categoryId: category.id,
+        title: 'Too many specs',
+        description: 'Desc',
+        specifications: Array.from({ length: 31 }, (_, i) => ({
+          label: `Key ${i}`,
+          value: `Val ${i}`,
+        })),
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('validates sellerId filter on public product list', async () => {
+    const validSellerId = '11111111-1111-4111-8111-111111111111';
+    await service.list(1, 12, { sellerId: ` ${validSellerId} ` });
+    expect(products.list).toHaveBeenCalledWith(1, 12, {
+      categoryId: undefined,
+      search: undefined,
+      sellerId: validSellerId,
+    });
+
+    await expect(
+      service.list(1, 12, { sellerId: 'bad-uuid' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('supports multi-status (excluding DRAFT), condition, hasAppraisal, and sort on public list', async () => {
+    await service.list(1, 12, {
+      status: 'READY,IN_AUCTION,DRAFT',
+      condition: 'LIKE_NEW',
+      hasAppraisal: 'true',
+      sort: 'title_asc',
+    });
+
+    expect(products.list).toHaveBeenCalledWith(1, 12, {
+      categoryId: undefined,
+      search: undefined,
+      statuses: ['READY', 'IN_AUCTION'],
+      condition: 'LIKE_NEW',
+      hasAppraisal: true,
+      sort: 'title_asc',
+    });
+
+    await expect(
+      service.list(1, 12, { condition: 'BROKEN' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.list(1, 12, { hasAppraisal: 'maybe' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.list(1, 12, { sort: 'random' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

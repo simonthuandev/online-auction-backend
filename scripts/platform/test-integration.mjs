@@ -28,9 +28,12 @@ const vitestCli = fileURLToPath(
   new URL('../../node_modules/vitest/vitest.mjs', import.meta.url),
 );
 const requiredDatabaseUrls = [
+  'AUTH_DATABASE_URL',
+  'PRODUCT_DATABASE_URL',
   'AUCTION_DATABASE_URL',
   'ORDER_DATABASE_URL',
   'PAYMENT_DATABASE_URL',
+  'NOTIFICATION_DATABASE_URL',
 ];
 const missingDatabaseUrls = requiredDatabaseUrls.filter(
   (name) => !process.env[name],

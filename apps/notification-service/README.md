@@ -138,7 +138,7 @@ Consumer lắng nghe hàng đợi `queue.notification.events` từ RabbitMQ đ�
 - Sử dụng câu lệnh SQL có tham số hóa:
   ```sql
   INSERT INTO "Notification" ("id", "userId", "sourceEventId", "title", "message", "type", "isRead", "metadata", "createdAt")
-  VALUES ($1, $2, $3, $4, $5, $6::"NotificationType", false, $7::jsonb, now())
+  VALUES ($1, $2, $3, $4, $5, $6::"NotificationType", false, $7::jsonb, timezone('UTC', now()))
   ON CONFLICT ("sourceEventId", "userId", "type") DO NOTHING
   RETURNING "id", "userId", "sourceEventId", "title", "message", "type", "isRead", "metadata", "createdAt"
   ```
@@ -240,6 +240,20 @@ Payload phát qua socket (`notification:new` tới room `user:10000000-0000-4000
 }
 ```
 
+### 4. Gửi Email thông báo đa Provider hậu commit (`[EXT-03]`)
+
+`NotificationConsumer` tự động gửi email thông báo **bất đồng bộ, best-effort sau khi transaction DB đã commit thành công** và đã phát Socket.IO:
+- **Ranh giới dữ liệu:** `notification_db` không lưu `email`/`name`. Sau commit, consumer lấy danh sách `userId` duy nhất từ các bản ghi vừa insert và gọi `GET /internal/users/{id}/contact` sang `auth-service` qua `InternalHttp.userContact` (header `x-service-key: INTERNAL_NOTIFICATION_KEY`). Chỉ gửi nếu `contact.isActive === true`.
+- **Cô lập lỗi:** Lỗi gọi `auth-service` (`404`/timeout) hay lỗi Resend/SMTP đều được bắt và ghi log warning độc lập, **không bao giờ** làm rollback DB, chặn Socket.IO, kích hoạt retry RabbitMQ hay đẩy message vào DLQ.
+- **Template HTML tiếng Việt & bảo mật:** Render nội dung HTML + plain-text cho `AUCTION_WON`, `AUCTION_ENDED`, `PAYMENT_SUCCESS`, `OUTBID`; escape toàn bộ dữ liệu động chống XSS và lọc whitelist metadata (không bao giờ lộ `transactionId`, secret thanh toán, `newBidderId` hay ID người dùng khác).
+- **Cấu hình Provider (`EMAIL_PROVIDER`):**
+  - `disabled` (mặc định, dùng cho CI): bỏ qua gửi email và không gọi `auth-service`.
+  - `resend`: gọi `POST https://api.resend.com/emails` với `RESEND_API_KEY` và `EMAIL_FROM` (hỗ trợ subdomain riêng đã verify DNS, chạy trực tiếp từ `localhost`).
+  - `smtp`: dùng `nodemailer` hỗ trợ Gmail App Password (`smtp.gmail.com:465`, `SMTP_SECURE=true`) hoặc Mailpit local (`smtp://mailpit:1025`, profile `mail` trong `docker-compose.override.yml`, không cần auth khi `SMTP_USER` rỗng).
+- **Kiểm soát spam & bounce:**
+  - `EMAIL_NOTIFY_OUTBID` (mặc định `false`): chỉ gửi email `OUTBID` khi đặt `'true'`.
+  - `EMAIL_ALLOW_TEST_DOMAINS` (mặc định `false`): tự động bỏ qua gửi thật cho địa chỉ kết thúc bằng `.test` (như tài khoản seed `@auction.test` / `.example.test`) để tránh bounce trên Resend/Gmail; bật `'true'` khi test bằng Mailpit local.
+
 ## Kết nối sẵn có
 
 - PrismaService riêng trong `src/prisma`; schema/migration dưới `prisma/`.
@@ -252,7 +266,7 @@ Payload phát qua socket (`notification:new` tới room `user:10000000-0000-4000
 
 ## Biến môi trường
 
-Service nhận `NOTIFICATION_DATABASE_URL`, `NOTIFICATION_PORT`, JWT public key/issuer/audience, RABBITMQ_URL, REDIS_URL, CORS_ORIGINS và PLATFORM_ADMIN_KEY. Auth nhận thêm private key/refresh secret. Auction/Product nhận INTERNAL_AUCTION_KEY; Payment/Order nhận INTERNAL_PAYMENT_KEY. Compose chỉ cấp credential cần thiết.
+Service nhận `NOTIFICATION_DATABASE_URL`, `NOTIFICATION_PORT`, JWT public key/issuer/audience, RABBITMQ_URL, REDIS_URL, CORS_ORIGINS và PLATFORM_ADMIN_KEY. Để phục vụ `[EXT-03]`, service nhận thêm `INTERNAL_NOTIFICATION_KEY`, `AUTH_SERVICE_URL` và bộ biến email (`EMAIL_PROVIDER`, `EMAIL_FROM`, `RESEND_API_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_NOTIFY_OUTBID`, `EMAIL_ALLOW_TEST_DOMAINS` — mặc định `EMAIL_PROVIDER=disabled`). Auth nhận thêm private key/refresh secret và `INTERNAL_NOTIFICATION_KEY`. Auction/Product nhận INTERNAL_AUCTION_KEY; Payment/Order nhận INTERNAL_PAYMENT_KEY. Compose chỉ cấp credential cần thiết.
 
 Host entrypoint dùng role riêng từ `NOTIFICATION_DB_USER/PASSWORD`; không copy secret vào code. Demo chỉ bật khi PLATFORM_DEMO_ENABLED=true và NODE_ENV khác production.
 
@@ -265,6 +279,7 @@ Host entrypoint dùng role riêng từ `NOTIFICATION_DB_USER/PASSWORD`; không c
 - [x] Lưu notification chống trùng theo sourceEventId/userId/type.
 - [x] Chỉ người nhận được đọc/đánh dấu đã đọc.
 - [x] Phát socket sau commit và dùng REST phục hồi.
+- [x] Gửi email đa provider (`disabled | resend | smtp`) best-effort hậu commit qua `auth-service` internal contact.
 - [x] Test request hợp lệ/sai quyền/không tồn tại/conflict và response đúng contract.
 - [x] Test rollback, retry và event trùng nếu có consumer/producer.
 - [x] Cập nhật ví dụ request/event và README khi thêm tính năng.

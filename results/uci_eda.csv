@@ -1,0 +1,23 @@
+section,name,role,dtype,count,missing_count,missing_rate,distinct_count,min,p25,median,mean,std,p75,max,notes
+dataset_summary,total_rows,dataset,int,6321,0,,,,,,,,,,source=https://archive.ics.uci.edu/dataset/562/shill+bidding+dataset
+dataset_summary,total_columns,dataset,int,13,0,,,,,,,,,,3 IDs + 9 features + 1 binary Class label
+dataset_summary,duplicate_record_ids,integrity,int,0,0,,,,,,,,,,Extra rows sharing an existing Record_ID
+dataset_summary,duplicate_auction_bidder_pairs,integrity,int,0,0,,,,,,,,,,"Extra rows sharing an existing (Auction_ID, Bidder_ID) pair"
+class_distribution,Class=0,label,int,5646,0,,,,,,,,,,Normal (non-shill) bidder-auction rows
+class_distribution,Class=1,label,int,675,0,,,,,,,,,,Shill bidder-auction rows
+class_distribution,positive_rate,label,float,6321,0,,,,,,0.106787,,,,imbalance_ratio=8.3644
+group_summary,Auction_ID,group_key,string,807,0,,,1.000000,5.000000,7.000000,7.832714,4.385915,10.000000,26.000000,auctions_with_shill=478; shill_auction_rate=0.5923; group_kfold_5_feasible=True
+group_summary,Bidder_ID,identifier,string,1054,0,,,,,,,,,,bidders_across_multiple_auctions=778
+column_profile,Record_ID,id_excluded_from_X,string,6321,0,0.000000,6321,,,,,,,,Identifier only; excluded from model feature matrix X.
+column_profile,Auction_ID,id_excluded_from_X,string,6321,0,0.000000,807,,,,,,,,GroupKFold group key; excluded from model feature matrix X.
+column_profile,Bidder_ID,id_excluded_from_X,string,6321,0,0.000000,1054,,,,,,,,Identifier only; excluded from model feature matrix X.
+column_profile,Bidder_Tendency,feature,float,6321,0,0.000000,489,0.000000,0.027027,0.062500,0.142541,0.197084,0.166667,1.000000,"zero_count=153; Normalized ratio [0,1]; runtime maps to bidder_tendency."
+column_profile,Bidding_Ratio,feature,float,6321,0,0.000000,400,0.011765,0.043478,0.083333,0.127670,0.131530,0.166667,1.000000,"zero_count=0; Normalized ratio [0,1]; runtime maps to bidding_ratio."
+column_profile,Successive_Outbidding,feature,float,6321,0,0.000000,3,0.000000,0.000000,0.000000,0.103781,0.279698,0.000000,1.000000,"zero_count=5478; UCI discrete {0, 0.5, 1}; runtime v1 sets successive_outbidding=null because Auction rejects consecutive bids by the current leader."
+column_profile,Last_Bidding,feature,float,6321,0,0.000000,5807,0.000000,0.047928,0.440937,0.463119,0.380097,0.860363,0.999900,"zero_count=8; Normalized auction progress [0,1]; runtime maps to last_bidding."
+column_profile,Auction_Bids,feature,float,6321,0,0.000000,49,0.000000,0.000000,0.142857,0.231606,0.255252,0.454545,0.788235,zero_count=2823; UCI stores normalized auction bid tendency; runtime computes prefix bid count divided by mean historical same-category peer bids at the same elapsed ratio.
+column_profile,Starting_Price_Average,feature,float,6321,0,0.000000,22,0.000000,0.000000,0.000000,0.472821,0.489912,0.993593,0.999935,"zero_count=3253; Scale mismatch: UCI stores normalized [0,1] value while runtime auction_starting_price uses positive integer VND."
+column_profile,Early_Bidding,feature,float,6321,0,0.000000,5690,0.000000,0.026620,0.360104,0.430683,0.380785,0.826761,0.999900,"zero_count=15; UCI stores normalized early progress [0,1]; runtime early_bidding is binary 1 if first bid < 25% of duration else 0."
+column_profile,Winning_Ratio,feature,float,6321,0,0.000000,72,0.000000,0.000000,0.000000,0.367731,0.436573,0.851852,1.000000,"zero_count=3640; Normalized ratio [0,1]; runtime maps to winning_ratio."
+column_profile,Auction_Duration,feature,float,6321,0,0.000000,5,1.000000,3.000000,5.000000,4.615093,2.466629,7.000000,10.000000,zero_count=0; Unit mismatch: UCI stores duration in days while runtime auction_duration uses seconds.
+column_profile,Class,label,binary_int,6321,0,0.000000,2,0.000000,,,0.106787,,,1.000000,"Binary target: 0=normal, 1=shill"

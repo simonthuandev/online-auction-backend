@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client/product/index.js';
-import type { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import type {
   ProductCondition,
   ProductImageInput,
@@ -15,6 +15,8 @@ const productSelect = {
   description: true,
   status: true,
   condition: true,
+  specifications: true,
+  appraisal: true,
   category: { select: { id: true, name: true, description: true } },
   images: {
     select: { url: true, isPrimary: true },
@@ -28,10 +30,21 @@ export type ProductRecord = Prisma.ProductGetPayload<{
 
 export type ProductTransaction = Prisma.TransactionClient;
 
+export type ProductSortOption =
+  | 'newest'
+  | 'oldest'
+  | 'title_asc'
+  | 'title_desc';
+
 export type ProductListFilter = {
   categoryId?: string;
   status?: ProductStatus;
+  statuses?: ProductStatus[];
+  condition?: ProductCondition;
+  hasAppraisal?: boolean;
+  sort?: ProductSortOption;
   search?: string;
+  sellerId?: string;
 };
 
 export type ProductWriteData = {
@@ -40,6 +53,8 @@ export type ProductWriteData = {
   description?: string;
   condition?: ProductCondition;
   status?: 'DRAFT' | 'READY';
+  specifications?: Prisma.InputJsonValue | typeof Prisma.DbNull;
+  appraisal?: Prisma.InputJsonValue | typeof Prisma.DbNull;
 };
 
 @Injectable()
@@ -71,6 +86,8 @@ export class ProductRepository {
       description: string;
       condition: ProductCondition;
       images: ProductImageInput[];
+      specifications?: Prisma.InputJsonValue;
+      appraisal?: Prisma.InputJsonValue | typeof Prisma.DbNull;
     },
   ): Promise<ProductRecord> {
     return tx.product.create({
@@ -80,6 +97,10 @@ export class ProductRepository {
         title: data.title,
         description: data.description,
         condition: data.condition,
+        ...(data.specifications !== undefined
+          ? { specifications: data.specifications }
+          : {}),
+        ...(data.appraisal !== undefined ? { appraisal: data.appraisal } : {}),
         images: {
           create: data.images.map(({ url, isPrimary }) => ({
             url,
@@ -152,11 +173,81 @@ export class ProductRepository {
     pageSize: number,
     filter: ProductListFilter,
   ): Promise<{ items: ProductRecord[]; total: number }> {
-    const where: Prisma.ProductWhereInput = {
-      status: filter.status ?? { not: 'DRAFT' },
+    const statusWhere: Prisma.ProductWhereInput =
+      filter.statuses && filter.statuses.length > 0
+        ? { status: { in: filter.statuses } }
+        : filter.status !== undefined
+          ? { status: filter.status }
+          : { status: { not: 'DRAFT' } };
+
+    return this.listWhere(
+      {
+        ...statusWhere,
+        ...this.buildCommonFilter(filter),
+      },
+      page,
+      pageSize,
+      this.resolveOrderBy(filter.sort),
+    );
+  }
+
+  async listBySeller(
+    sellerId: string,
+    page: number,
+    pageSize: number,
+    filter: ProductListFilter,
+  ): Promise<{ items: ProductRecord[]; total: number }> {
+    const statusWhere: Prisma.ProductWhereInput =
+      filter.statuses && filter.statuses.length > 0
+        ? { status: { in: filter.statuses } }
+        : filter.status !== undefined
+          ? { status: filter.status }
+          : {};
+
+    return this.listWhere(
+      {
+        sellerId,
+        ...statusWhere,
+        ...this.buildCommonFilter(filter),
+      },
+      page,
+      pageSize,
+      this.resolveOrderBy(filter.sort),
+    );
+  }
+
+  private resolveOrderBy(
+    sort?: ProductSortOption,
+  ): Prisma.ProductOrderByWithRelationInput[] {
+    switch (sort) {
+      case 'oldest':
+        return [{ createdAt: 'asc' }, { id: 'asc' }];
+      case 'title_asc':
+        return [{ title: 'asc' }, { id: 'asc' }];
+      case 'title_desc':
+        return [{ title: 'desc' }, { id: 'asc' }];
+      case 'newest':
+      default:
+        return [{ createdAt: 'desc' }, { id: 'asc' }];
+    }
+  }
+
+  private buildCommonFilter(
+    filter: ProductListFilter,
+  ): Prisma.ProductWhereInput {
+    return {
+      ...(filter.sellerId !== undefined ? { sellerId: filter.sellerId } : {}),
       ...(filter.categoryId !== undefined
         ? { categoryId: filter.categoryId }
         : {}),
+      ...(filter.condition !== undefined
+        ? { condition: filter.condition }
+        : {}),
+      ...(filter.hasAppraisal === true
+        ? { appraisal: { not: Prisma.DbNull } }
+        : filter.hasAppraisal === false
+          ? { appraisal: { equals: Prisma.DbNull } }
+          : {}),
       ...(filter.search
         ? {
             OR: [
@@ -171,12 +262,19 @@ export class ProductRepository {
           }
         : {}),
     };
+  }
 
+  private async listWhere(
+    where: Prisma.ProductWhereInput,
+    page: number,
+    pageSize: number,
+    orderBy: Prisma.ProductOrderByWithRelationInput[],
+  ): Promise<{ items: ProductRecord[]; total: number }> {
     const [items, total] = await Promise.all([
       this.prisma.product.findMany({
         where,
         select: productSelect,
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

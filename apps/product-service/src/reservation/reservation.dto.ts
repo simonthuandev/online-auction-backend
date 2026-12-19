@@ -6,6 +6,7 @@ export type ReserveProductInput = {
 export type ReservationSnapshot = {
   productTitle: string;
   productThumbnail: string | null;
+  categoryId?: string | null;
 };
 
 export type ReservationResponse = {
@@ -14,4 +15,5 @@ export type ReservationResponse = {
   sellerId: string;
   productTitle: string;
   productThumbnail: string | null;
+  categoryId?: string | null;
 };

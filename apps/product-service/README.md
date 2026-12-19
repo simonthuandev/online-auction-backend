@@ -30,11 +30,13 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/product.json). Dev cung cấp 
 | `PATCH /api/categories/{id}`                      | `product_patch__api_categories_id`                      | bearer ADMIN  | implemented |
 | `DELETE /api/categories/{id}`                     | `product_delete__api_categories_id`                     | bearer ADMIN  | implemented |
 | `GET /api/products`                               | `product_get__api_products`                             | public        | implemented |
+| `GET /api/seller/products`                        | `product_get__api_seller_products`                      | bearer SELLER | implemented |
 | `POST /api/products`                              | `product_post__api_products`                            | bearer SELLER | implemented |
 | `GET /api/products/{id}`                          | `product_get__api_products_id`                          | public        | implemented |
 | `PATCH /api/products/{id}`                        | `product_patch__api_products_id`                        | bearer SELLER | implemented |
-| `DELETE /api/products/{id}`                       | `product_delete__api_products_id`                       | bearer SELLER | implemented |
-| `PUT /internal/products/{id}/auction-reservation` | `product_put__internal_products_id_auction-reservation` | internal      | implemented |
+| `DELETE /api/products/{id}` | `product_delete__api_products_id` | bearer SELLER | implemented |
+| `POST /api/uploads/cloudinary-signature` | `product_post__api_uploads_cloudinary-signature` | bearer | implemented |
+| `PUT /internal/products/{id}/auction-reservation` | `product_put__internal_products_id_auction-reservation` | internal | implemented |
 
 Completed/implemented là code thật. Planned trả 501 khi chưa đăng ký handler. Demo internal chỉ bật dev/test và ghi PlatformProbe, chưa thay đổi bảng nghiệp vụ. Ownership phải kiểm tra trong handler, không chỉ dựa role.
 
@@ -62,7 +64,8 @@ Category CRUD nằm trong `src/category`: danh sách công khai, phân trang ổ
 - Chỉ product `DRAFT` và `READY` được PATCH/DELETE; `RESERVED`, `IN_AUCTION` và `SOLD` nhận `409`. PATCH chỉ chuyển `DRAFT` ↔ `READY`; trạng thái reservation chỉ do luồng reservation/event thay đổi.
 - Tạo product mặc định `DRAFT`/`NEW`; POST chỉ chấp nhận `DRAFT`. Chuyển sang `READY` cần ít nhất một ảnh và đúng một ảnh primary. Nhiều hơn một ảnh primary luôn nhận `400`.
 - PATCH `images` thay thế toàn bộ danh sách ảnh trong transaction; không gửi `images` thì giữ nguyên. Product cùng ảnh được tạo atomically.
-- List hỗ trợ `categoryId`, `status`, `search` (không phân biệt hoa thường trên title/description), `page` và `pageSize`; list luôn ẩn `DRAFT`, kể cả khi `status=DRAFT`. Detail trả mọi trạng thái.
+- List công khai (`GET /api/products`) hỗ trợ `categoryId`, `status`, `search` (không phân biệt hoa thường trên title/description), `page` và `pageSize`; luôn ẩn `DRAFT`, kể cả khi `status=DRAFT`. Detail trả mọi trạng thái.
+- List của Seller (`GET /api/seller/products`) yêu cầu Bearer `SELLER`, lọc theo `sellerId = request.principal.sub`, trả đủ mọi trạng thái **bao gồm `DRAFT`** (`DRAFT`, `READY`, `RESERVED`, `IN_AUCTION`, `SOLD`), hỗ trợ `categoryId`, `status`, `search`, `page` và `pageSize`, và vẫn tuyệt đối không trả các trường reservation/version nội bộ.
 - Response có `category` và `images`; tuyệt đối không trả `reservedAuctionId`, `reservationSnapshot` hoặc `lastAuctionVersion`.
 
 Ví dụ tạo product:
@@ -224,6 +227,39 @@ Service lắng nghe hai sự kiện từ `auction_exchange` thông qua queue `qu
 }
 ```
 
+## Cloudinary Signed Direct Upload
+
+- Endpoint `POST /api/uploads/cloudinary-signature` (Bearer JWT) cấp tham số upload trực tiếp lên Cloudinary theo **Phương án A (Signed Direct Upload)**, không đẩy binary qua KrakenD (`64KB` / `5000ms`).
+- Kiểm tra quyền theo `purpose`:
+  - `purpose: "product"`: chỉ cho phép `SELLER` hoặc `ADMIN` (role `USER` nhận `403 Forbidden`).
+  - `purpose: "avatar"`: mọi tài khoản đã đăng nhập (`USER`, `SELLER`, `ADMIN`).
+- Khi thiếu bất kỳ biến nào trong `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, endpoint trả `501 FEATURE_NOT_IMPLEMENTED`. Tuyệt đối không trả hoặc log `CLOUDINARY_API_SECRET`.
+- Backend chuẩn hóa `CLOUDINARY_FOLDER` (mặc định `online-auction`), tạo folder `${baseFolder}/products` hoặc `${baseFolder}/avatars` qua Cloudinary Admin API và cache trong RAM (`ensuredFolders`) để tránh gọi lặp lại; nếu Admin API lỗi tạm thời chỉ log warning và vẫn trả chữ ký.
+- Các tham số ký SHA-1 (xếp key theo bảng chữ cái): `allowed_formats=jpg,jpeg,png,webp`, `folder`, `timestamp`, `unique_filename=true`.
+
+Ví dụ request (`POST /api/uploads/cloudinary-signature`):
+
+```json
+{
+  "purpose": "product"
+}
+```
+
+Ví dụ response (`200 OK`):
+
+```json
+{
+  "cloudName": "your-cloud-name",
+  "apiKey": "123456789012345",
+  "timestamp": 1765641600,
+  "signature": "0123456789abcdef0123456789abcdef01234567",
+  "folder": "online-auction/products",
+  "uploadUrl": "https://api.cloudinary.com/v1_1/your-cloud-name/image/upload",
+  "allowedFormats": ["jpg", "jpeg", "png", "webp"],
+  "maxFileSizeBytes": 5242880
+}
+```
+
 ## Kết nối sẵn có
 
 - PrismaService riêng trong `src/prisma`; schema/migration dưới `prisma/`.
@@ -237,6 +273,8 @@ Service lắng nghe hai sự kiện từ `auction_exchange` thông qua queue `qu
 ## Biến môi trường
 
 Service nhận `PRODUCT_DATABASE_URL`, `PRODUCT_PORT`, JWT public key/issuer/audience, RABBITMQ_URL, REDIS_URL, CORS_ORIGINS và PLATFORM_ADMIN_KEY. Auth nhận thêm private key/refresh secret. Auction/Product nhận INTERNAL_AUCTION_KEY; Payment/Order nhận INTERNAL_PAYMENT_KEY. Compose chỉ cấp credential cần thiết.
+
+Biến Cloudinary tùy chọn (chỉ inject vào `product-service`): `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_FOLDER` (mặc định `online-auction`; để trống 3 biến secret/name/key thì endpoint ký upload trả `501`).
 
 Host entrypoint dùng role riêng từ `PRODUCT_DB_USER/PASSWORD`; không copy secret vào code. Demo chỉ bật khi PLATFORM_DEMO_ENABLED=true và NODE_ENV khác production.
 

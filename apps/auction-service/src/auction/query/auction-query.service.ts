@@ -2,15 +2,34 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../../prisma/prisma.service.js';
 import {
   AuctionStatus,
+  Prisma,
   type Auction,
   type Bid,
-  type Prisma,
 } from '@prisma/client/auction/index.js';
+
+export type AuctionSortOption =
+  | 'newest'
+  | 'ending_soon'
+  | 'starting_soon'
+  | 'price_asc'
+  | 'price_desc';
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const PRICE_REGEX = /^(0|[1-9][0-9]{0,15})$/;
+const AUCTION_SORT_OPTIONS: readonly AuctionSortOption[] = [
+  'newest',
+  'ending_soon',
+  'starting_soon',
+  'price_asc',
+  'price_desc',
+];
 
 export interface AuctionDto {
   id: string;
   productId: string;
   sellerId: string;
+  categoryId?: string | null;
   productTitle: string | null;
   productThumbnail: string | null;
   startingPrice: string;
@@ -21,6 +40,7 @@ export interface AuctionDto {
   endTime: string;
   status: AuctionStatus;
   version: number;
+  leadingBidderId: string | null;
   winnerId: string | null;
   finalPrice: string | null;
 }
@@ -53,6 +73,9 @@ export interface ListAuctionsQuery {
   categoryId?: string;
   status?: string;
   search?: string;
+  minPrice?: string;
+  maxPrice?: string;
+  sort?: string;
 }
 
 export interface ListBidsQuery {
@@ -61,21 +84,28 @@ export interface ListBidsQuery {
 }
 
 export function formatDecimal(val: Prisma.Decimal | number | string): string {
-  if (
-    val !== null &&
-    val !== undefined &&
-    typeof (val as { toFixed?: (d: number) => string }).toFixed === 'function'
-  ) {
-    return (val as { toFixed: (d: number) => string }).toFixed(0);
+  if (val === null || val === undefined) {
+    return '';
+  }
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? String(Math.trunc(val)) : String(val);
   }
   if (typeof val === 'string') {
-    const parsed = Number(val);
-    if (!Number.isNaN(parsed)) {
-      return String(Math.round(parsed));
+    const match = /^\s*(-?\d+)(?:\.\d+)?\s*$/.exec(val);
+    if (match) {
+      return BigInt(match[1]).toString();
     }
     return val;
   }
-  return String(Math.round(Number(val)));
+  if (
+    typeof val === 'object' &&
+    typeof (val as { toFixed?: (d: number) => string }).toFixed === 'function'
+  ) {
+    const fixed = (val as { toFixed: (d: number) => string }).toFixed(0);
+    const match = /^\s*(-?\d+)\s*$/.exec(fixed);
+    return match ? BigInt(match[1]).toString() : fixed;
+  }
+  return String(val);
 }
 
 export function formatDate(val: Date | string): string {
@@ -90,6 +120,7 @@ export function mapAuction(auction: Auction): AuctionDto {
     id: auction.id,
     productId: auction.productId,
     sellerId: auction.sellerId,
+    categoryId: auction.categoryId ?? null,
     productTitle: auction.productTitle ?? null,
     productThumbnail: auction.productThumbnail ?? null,
     startingPrice: formatDecimal(auction.startingPrice),
@@ -100,6 +131,7 @@ export function mapAuction(auction: Auction): AuctionDto {
     endTime: formatDate(auction.endTime),
     status: auction.status,
     version: auction.version,
+    leadingBidderId: auction.leadingBidderId ?? null,
     winnerId: auction.winnerId ?? null,
     finalPrice:
       auction.finalPrice != null ? formatDecimal(auction.finalPrice) : null,
@@ -121,13 +153,33 @@ export class AuctionQueryService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listAuctions(query: ListAuctionsQuery = {}): Promise<AuctionPageDto> {
+    return this.queryAuctions({}, query, [
+      AuctionStatus.PENDING,
+      AuctionStatus.ACTIVE,
+      AuctionStatus.ENDED,
+    ]);
+  }
+
+  async listSellerAuctions(
+    sellerId: string,
+    query: ListAuctionsQuery = {},
+  ): Promise<AuctionPageDto> {
+    return this.queryAuctions({ sellerId }, query);
+  }
+
+  private async queryAuctions(
+    baseWhere: Prisma.AuctionWhereInput,
+    query: ListAuctionsQuery,
+    defaultStatuses?: AuctionStatus[],
+  ): Promise<AuctionPageDto> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
     const skip = (page - 1) * pageSize;
     const take = pageSize;
 
-    const where: Prisma.AuctionWhereInput = {};
+    const where: Prisma.AuctionWhereInput = { ...baseWhere };
 
+    let explicitStatus: AuctionStatus | undefined;
     if (
       query.status !== undefined &&
       query.status !== null &&
@@ -137,23 +189,163 @@ export class AuctionQueryService {
       if (!Object.values(AuctionStatus).includes(statusStr as AuctionStatus)) {
         throw new BadRequestException('Invalid status');
       }
-      where.status = statusStr as AuctionStatus;
-    } else {
+      explicitStatus = statusStr as AuctionStatus;
+      where.status = explicitStatus;
+    } else if (defaultStatuses) {
       where.status = {
-        in: [AuctionStatus.PENDING, AuctionStatus.ACTIVE, AuctionStatus.ENDED],
+        in: defaultStatuses,
       };
     }
 
+    let trimmedCategoryId: string | undefined;
+    if (
+      query.categoryId !== undefined &&
+      query.categoryId !== null &&
+      String(query.categoryId).trim() !== ''
+    ) {
+      trimmedCategoryId = String(query.categoryId).trim();
+      if (!UUID_REGEX.test(trimmedCategoryId)) {
+        throw new BadRequestException('Invalid categoryId');
+      }
+      where.categoryId = trimmedCategoryId;
+    }
+
+    const rawMinPrice =
+      query.minPrice !== undefined && query.minPrice !== null
+        ? String(query.minPrice).trim()
+        : '';
+    const rawMaxPrice =
+      query.maxPrice !== undefined && query.maxPrice !== null
+        ? String(query.maxPrice).trim()
+        : '';
+
+    if (rawMinPrice && !PRICE_REGEX.test(rawMinPrice)) {
+      throw new BadRequestException('Invalid minPrice');
+    }
+    if (rawMaxPrice && !PRICE_REGEX.test(rawMaxPrice)) {
+      throw new BadRequestException('Invalid maxPrice');
+    }
+    if (rawMinPrice && rawMaxPrice && BigInt(rawMinPrice) > BigInt(rawMaxPrice)) {
+      throw new BadRequestException('minPrice cannot exceed maxPrice');
+    }
+
+    if (rawMinPrice || rawMaxPrice) {
+      where.currentPrice = {
+        ...(rawMinPrice ? { gte: new Prisma.Decimal(rawMinPrice) } : {}),
+        ...(rawMaxPrice ? { lte: new Prisma.Decimal(rawMaxPrice) } : {}),
+      };
+    }
+
+    let trimmedSearch: string | undefined;
     if (
       query.search !== undefined &&
       query.search !== null &&
       String(query.search).trim() !== ''
     ) {
+      trimmedSearch = String(query.search).trim();
       where.productTitle = {
-        contains: String(query.search).trim(),
+        contains: trimmedSearch,
         mode: 'insensitive',
       };
     }
+
+    let sort: AuctionSortOption = 'newest';
+    if (
+      query.sort !== undefined &&
+      query.sort !== null &&
+      String(query.sort).trim() !== ''
+    ) {
+      const candidateSort = String(query.sort).trim();
+      if (!AUCTION_SORT_OPTIONS.includes(candidateSort as AuctionSortOption)) {
+        throw new BadRequestException('Invalid sort option');
+      }
+      sort = candidateSort as AuctionSortOption;
+    }
+
+    if (
+      sort === 'ending_soon' &&
+      !explicitStatus &&
+      typeof this.prisma.$queryRaw === 'function'
+    ) {
+      const sellerId =
+        typeof baseWhere.sellerId === 'string' ? baseWhere.sellerId : undefined;
+      const conditions: Prisma.Sql[] = [];
+      if (sellerId) {
+        conditions.push(Prisma.sql`"sellerId" = ${sellerId}`);
+      }
+      if (defaultStatuses && defaultStatuses.length > 0) {
+        conditions.push(
+          Prisma.sql`"status" IN (${Prisma.join(
+            defaultStatuses.map((s) => Prisma.sql`${s}::"AuctionStatus"`),
+          )})`,
+        );
+      }
+      if (trimmedCategoryId) {
+        conditions.push(Prisma.sql`"categoryId" = ${trimmedCategoryId}`);
+      }
+      if (rawMinPrice) {
+        conditions.push(
+          Prisma.sql`"currentPrice" >= CAST(${rawMinPrice} AS DECIMAL(18,2))`,
+        );
+      }
+      if (rawMaxPrice) {
+        conditions.push(
+          Prisma.sql`"currentPrice" <= CAST(${rawMaxPrice} AS DECIMAL(18,2))`,
+        );
+      }
+      if (trimmedSearch) {
+        const escaped = trimmedSearch.replace(/[\\%_]/g, '\\$&');
+        conditions.push(
+          Prisma.sql`"productTitle" ILIKE ${`%${escaped}%`} ESCAPE '\\'`,
+        );
+      }
+
+      const whereSql =
+        conditions.length > 0
+          ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`
+          : Prisma.empty;
+
+      const [total, items] = await Promise.all([
+        this.prisma.auction.count({ where }),
+        this.prisma.$queryRaw<Auction[]>(
+          Prisma.sql`
+            SELECT *
+            FROM "Auction"
+            ${whereSql}
+            ORDER BY
+              CASE "status"
+                WHEN 'ACTIVE'::"AuctionStatus" THEN 0
+                WHEN 'PENDING'::"AuctionStatus" THEN 1
+                WHEN 'INITIALIZING'::"AuctionStatus" THEN 2
+                WHEN 'ENDED'::"AuctionStatus" THEN 3
+                ELSE 4
+              END ASC,
+              "endTime" ASC,
+              "id" ASC
+            LIMIT ${take}
+            OFFSET ${skip}
+          `,
+        ),
+      ]);
+
+      return {
+        items: items.map(mapAuction),
+        page,
+        pageSize,
+        total,
+      };
+    }
+
+    const orderBy: Prisma.AuctionOrderByWithRelationInput[] =
+      sort === 'ending_soon'
+        ? [{ endTime: 'asc' }, { id: 'asc' }]
+        : sort === 'starting_soon'
+          ? [{ startTime: 'asc' }, { id: 'asc' }]
+          : sort === 'price_asc'
+            ? [{ currentPrice: 'asc' }, { id: 'asc' }]
+            : sort === 'price_desc'
+              ? [{ currentPrice: 'desc' }, { id: 'desc' }]
+              : [{ createdAt: 'desc' }, { id: 'desc' }];
 
     const [total, items] = await Promise.all([
       this.prisma.auction.count({ where }),
@@ -161,7 +353,7 @@ export class AuctionQueryService {
         where,
         skip,
         take,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy,
       }),
     ]);
 
