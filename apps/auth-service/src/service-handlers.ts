@@ -25,6 +25,49 @@ export class ServiceHandlers implements OnModuleInit {
 
   onModuleInit() {
     this.http.register(
+      'auth_post__api_auth_register',
+      async (request: AuthRequest) => {
+        const body = (request.body || {}) as {
+          email: string;
+          password: string;
+          name: string;
+        };
+        return this.auth.register(body);
+      },
+    );
+
+    this.http.register(
+      'auth_post__api_auth_login',
+      async (request: AuthRequest) => {
+        const body = (request.body || {}) as {
+          email: string;
+          password: string;
+        };
+        return this.auth.login(body);
+      },
+    );
+
+    this.http.register(
+      'auth_post__api_auth_refresh',
+      async (request: AuthRequest) => {
+        const { refreshToken } = (request.body || {}) as {
+          refreshToken: string;
+        };
+        return this.auth.refresh(refreshToken);
+      },
+    );
+
+    this.http.register(
+      'auth_post__api_auth_logout',
+      async (request: AuthRequest) => {
+        const { refreshToken } = (request.body || {}) as {
+          refreshToken: string;
+        };
+        return this.auth.logout(refreshToken);
+      },
+    );
+
+    this.http.register(
       'auth_get__api_auth_google_url',
       async (request: AuthRequest) => {
         const redirectUri =

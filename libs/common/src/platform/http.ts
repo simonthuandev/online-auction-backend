@@ -231,8 +231,7 @@ export function registerPlatformHttp(app: INestApplication, service: string) {
     route('get', '/openapi.json', (_req, res) => res.json(doc));
   for (const [gatewayPath, ops] of Object.entries(doc.paths))
     for (const [method, op] of Object.entries(ops)) {
-      if (op['x-implementation'] === 'completed' && service !== 'auth')
-        continue;
+      if (op['x-implementation'] === 'completed') continue;
       if (op['x-backend-path'].startsWith('/health')) continue;
       const bodyCheck = op.requestBody
         ? validator(op.requestBody.content['application/json'].schema, doc)
@@ -242,7 +241,7 @@ export function registerPlatformHttp(app: INestApplication, service: string) {
         check: validator(p.schema, doc),
       }));
       const path = op['x-backend-path'].replace(/\{([^}]+)\}/g, ':$1');
-      route(method, path, async (req, res, next) => {
+      route(method, path, async (req, res) => {
         if (op['x-auth'] === 'bearer')
           req.principal = tokens.authorize(
             req.headers.authorization,
@@ -274,8 +273,6 @@ export function registerPlatformHttp(app: INestApplication, service: string) {
           if (!p.check(value))
             throw new HttpException('Invalid ' + p.name, 400);
         }
-        if (service === 'auth' && op['x-implementation'] === 'completed')
-          return next();
         const handler = handlers.get(op.operationId);
         if (handler) {
           const result = await handler(req);
