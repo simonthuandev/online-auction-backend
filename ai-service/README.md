@@ -6,6 +6,18 @@ RabbitMQ consumer inbox. P04 adds the auction/bid read projection, REST
 bootstrap, and category enrichment; fraud scoring, recommendations, outbox,
 and ML models remain separate tasks.
 
+R13 collects authenticated `view` and `watch` events through `POST /api/events`.
+Send `{auctionId,type,occurredAt}` with a USER access token and an
+`Idempotency-Key` header (1–128 characters). The response is
+`202 {"eventId":"<uuid>","status":"accepted"}`. Reusing the key with the
+same normalized body returns the same response; a changed body returns 409.
+Events more than five minutes in the future return 400. `bid.placed` and
+`auction.ended` provide `bid` and `won` through the existing broker consumer.
+After migration `0005_interactions`, `Interaction`, `InteractionRequest`, and
+`UserProfile` live only in `ai_db`. `rebuild_profile(session, user_id, as_of)`
+recalculates category scores and weighted mean prices, including newly enriched
+auction metadata. Scores use view=1, watch=2, bid=3, won=5 and a 14-day half-life.
+
 ## Requirements and local setup
 
 - Python 3.13 (pinned by `.python-version`).
