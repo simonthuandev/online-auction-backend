@@ -130,6 +130,52 @@ resetting the database or volume.
 Run just that opt-in test with `python -m pytest -m integration` after setting
 `AI_TEST_DATABASE_URL` to the dedicated `ai_db` URL.
 
+## Recommendation simulator (R11)
+
+Run from `ai-service/` with Python 3.13. The output directory must be empty.
+
+```powershell
+python -m app.simulate.recommendation --seed 42 --start-at 2026-01-01T00:00:00Z --days 28 --users 60 --auctions-per-day 12 --noise-rate 0.15 --output-dir "$env:TEMP/auction-r11-demo"
+python -m pytest tests/test_recommendation_simulator.py
+```
+
+- `auctions.csv` lists synthetic auction and product UUIDs, seller UUIDs, catalog
+  text, category, condition, prices as integer VND strings, and UTC times.
+  `publishedAt` tells the evaluator when a listing becomes observable.
+- `interactions_train.csv`, `interactions_validation.csv`, and
+  `interactions_test.csv` use `eventId,userId,auctionId,type,occurredAt`.
+  Events are `view`, `watch`, `bid`, or `won`. Users belong to 3 personas with
+  distinct preferred categories and budget ranges, select off-category listings
+  at `--noise-rate` (in `[0, 1]`, default `0.15`), and a subset switch category
+  mid-run. If the chosen candidate pool (preferred or off-category, excluding the
+  user's own auctions) is empty on a day, selection falls back to the non-empty
+  complementary pool.
+- `manifest.json` records the seed, configuration (including `noiseRate`),
+  split boundaries, row counts, `warmStartUserIds`, `coldStartUserIds`, and
+  `personaChanges` labels.
+
+Train ends before the validation boundary (`floor(days * 0.7)` days), and
+validation ends before the test boundary (`floor(days * 0.85)` days). Both
+boundaries are shared, non-overlapping UTC timestamps. Keep `interactions_test.csv`
+intact for final evaluation; `warmStartUserIds` (all guaranteed to have train
+history) and `coldStartUserIds` (entering only in the test window) are listed
+in `manifest.json` so evaluators can report warm-start vs. cold-start slices
+separately. At each evaluation timestamp `t`, use only earlier interactions and
+listings with `publishedAt <= t`. Manifest labels are for diagnostics and are
+excluded from model inputs. Reuse the seed and configuration with a fresh output
+directory to reproduce the files.
+
+These CSVs are **offline fixtures** and cannot be POSTed raw to the API. Per
+`D01_CONTRACT_DECISIONS.md`, `POST /api/events` only accepts `view` and `watch`,
+derives `userId` from the JWT `sub` claim, and requires `Idempotency-Key`;
+`bid` and `won` arrive from the RabbitMQ broker (`bid.placed.v1`,
+`auction.ended.v1`). Once R13 defines the `ai_db` interaction/projection schema,
+R13 can load `auctions.csv` into auction projections and either seed
+`interactions_*.csv` into the offline evaluation/training store or replay
+`view`/`watch` events via `POST /api/events` (with per-user JWTs and
+`Idempotency-Key`) while ingesting `bid`/`won` through the broker projection
+path.
+
 ## Package layout and integration points
 
 ```text
