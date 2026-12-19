@@ -1,8 +1,9 @@
 # AI Service
 
-FastAPI skeleton for the AI service. It currently provides liveness/readiness,
-shared access-token verification, and the Alembic migration runner. It does not
-implement business routes, event consumers, projections, or ML models.
+FastAPI service for the AI platform. P02 provides liveness/readiness, shared
+access-token verification, and the Alembic migration runner. P03 adds the
+RabbitMQ consumer inbox; projections, fraud scoring, recommendations, outbox,
+and ML models remain separate tasks.
 
 ## Requirements and local setup
 
@@ -43,6 +44,20 @@ or private key belongs in this repository.
 | `AI_PORT` | No | `8000` |
 | `AI_DB_CONNECT_TIMEOUT_SECONDS` | No | `2`; bounded PostgreSQL connection timeout |
 | `AI_TEST_DATABASE_URL` | Integration only | Dedicated `ai_db` URL used only by the opt-in migration test |
+| `RABBITMQ_URL` | No | Explicit AMQP URL; if empty, it is built from `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_HOST`, and `RABBITMQ_PORT` |
+| `RABBITMQ_USER` | No | `auction` |
+| `RABBITMQ_PASSWORD` | No | Empty in the example; replace with the local secret |
+| `RABBITMQ_HOST` | No | `localhost` |
+| `RABBITMQ_PORT` | No | `5672` |
+| `AI_CONSUMER_ENABLED` | No | `true`; set `false` to keep HTTP running without consuming |
+| `AI_CONSUMER_ALLOW_DEMO` | No | `true` in development/test, `false` in production unless explicitly overridden |
+| `AI_CONSUMER_QUEUE` | No | `queue.ai.events` |
+| `AI_CONSUMER_EXCHANGE` | No | `auction_exchange` |
+| `AI_CONSUMER_ROUTING_KEYS` | No | Comma-separated `auction.started,bid.placed,auction.ended`; `payment.succeeded` is intentionally unsupported |
+| `AI_CONSUMER_PREFETCH` | No | `10` |
+| `AI_CONSUMER_RETRY_COUNT` | No | `3` retries after the original delivery |
+| `AI_CONSUMER_RETRY_TTL_MS` | No | `5000` |
+| `AI_EVENT_SCHEMA_DIR` | No | Repository `contracts/events` directory |
 
 ## Run
 
@@ -62,14 +77,112 @@ Endpoints:
 | Route | Behavior |
 | --- | --- |
 | `GET /healthz` | Fast liveness response; does not access the database. |
-| `GET /readyz` | Requires a reachable `ai_db` and all Alembic revisions applied; otherwise returns 503. |
+| `GET /readyz` | Requires a reachable `ai_db` and all Alembic revisions applied; otherwise returns 503. If the database is ready but RabbitMQ is unavailable, returns 200 with `status: degraded` and dependency details. |
 
 Both routes are public. A not-ready response uses the platform envelope:
 `{ "code", "message", "requestId", "details"? }`. Valid `X-Request-Id` values are
 propagated; otherwise the service creates a UUID. The readiness check does not
 include connection strings, SQL, or exception messages in its HTTP response or
-logs. Additional readiness dependencies can be incorporated later without
-changing these routes' response contract.
+logs. The consumer is a background task started in the FastAPI lifespan. It does not
+block HTTP startup. Broker loss does not stop the app; the task reconnects and
+reasserts topology. Graceful shutdown cancels consumption, waits for active
+messages, and closes the broker connection.
+
+## RabbitMQ consumer
+
+D01 confirms the queue and binding below:
+
+```text
+auction_exchange (topic)
+  auction.started -> queue.ai.events
+  bid.placed     -> queue.ai.events
+  auction.ended  -> queue.ai.events
+
+queue.ai.events
+  -> queue.ai.events.retry (TTL 5000 ms, dead-letter to queue.ai.events)
+  -> queue.ai.events.dlq
+```
+
+The consumer declares the exchange, main queue, retry queue, DLQ, and bindings
+again on startup and reconnect. Queue declarations are durable and idempotent;
+conflicting existing queue arguments fail clearly rather than deleting or
+changing the queue. The exchange is platform-owned and is never deleted.
+
+The main queue uses manual ACK and prefetch 10. Messages are persistent.
+Transient handler errors are copied to the retry queue with `x-retry-count`;
+the original is ACKed only after the copy is confirmed. The original delivery
+is retried three times after the first attempt, then copied to the DLQ.
+Permanent errors (`PermanentMessageError`, unsupported event/schema, invalid
+payload, demo disabled in production) go directly to the DLQ. Malformed JSON
+is copied to the DLQ as `{ "malformed": "<raw UTF-8 bytes>" }`.
+
+The consumer uses `aio-pika==9.5.5` with publisher confirms. The database
+handler runs through an async SQLAlchemy session, so the event loop is not
+blocked by synchronous database calls.
+
+### Inbox transaction
+
+`ProcessedEvent` is a service-owned table with composite primary key
+`("consumerName", "eventId")` and `processedAt`. Each delivery starts one
+transaction:
+
+1. `INSERT ... ON CONFLICT DO NOTHING` into `ProcessedEvent`.
+2. If the row already exists, commit and ACK without calling the handler.
+3. If the row is new, call the registered handler in the same transaction.
+4. Commit, then run an optional post-commit callback, then ACK.
+
+Handler exceptions roll back both `ProcessedEvent` and business writes. A
+crash after commit and before ACK is safe because the replayed event is blocked
+by the inbox. Callback failures are logged only; they cannot undo the commit.
+
+### Register handlers
+
+P04/F15/F17/R13 can register an async handler in `app/main.py`:
+
+```python
+registry.register("bid.placed", handler)
+
+async def handler(session, event):
+    # Use the supplied session for all writes.
+    return None
+```
+
+The handler signature is `handler(session, event) -> Optional[callback]`.
+The callback is run after commit and may be synchronous or asynchronous.
+Handlers that are not registered are permanent errors and go to the DLQ.
+
+P03 registers temporary log-only handlers for `auction.started`, `bid.placed`,
+and `auction.ended`. They do not build projections or fraud/recommendation
+state. P04 will bootstrap existing auction state through the Auction REST API;
+the consumer log-only phase must not be mistaken for a projection.
+
+### Run with local RabbitMQ
+
+P06 owns the Compose broker. Start the platform broker and database, then:
+
+```powershell
+cd ai-service
+.\.venv\Scripts\Activate.ps1
+$env:RABBITMQ_URL="amqp://auction:replace-with-local-secret@localhost:5672/"
+$env:AI_DATABASE_URL="postgresql+psycopg://ai_app:replace-with-local-secret@localhost:5432/ai_db"
+$env:AI_CONSUMER_ENABLED="true"
+python -m app
+```
+
+Set `AI_CONSUMER_ENABLED=false` to run HTTP without RabbitMQ. In production,
+`AI_CONSUMER_ALLOW_DEMO=false` rejects demo events. Development/test accept
+demo events unless the flag is explicitly disabled.
+
+Inspect queues and replay from the repository root:
+
+```powershell
+npm run rmq:inspect
+npm run rmq:replay -- queue.ai.events 10
+```
+
+Replay moves confirmed DLQ messages back to the main queue. Fix malformed
+payloads before replaying them; the malformed diagnostic is intentionally
+preserved in the DLQ body.
 
 ## Migrations
 
@@ -92,7 +205,8 @@ revision aborts and does not record that revision; PostgreSQL transactional
 migrations roll back their changes.
 
 Add a migration under `app/migrations/versions/` with the next ordered
-revision. Keep SQL owned by this service and use only `ai_db`.
+revision. Keep SQL owned by this service and use only `ai_db`. P03 adds
+`0002_processed_event`, which creates `ProcessedEvent`.
 
 ## JWT and error handling
 
@@ -121,15 +235,19 @@ ruff format --check app tests
 mypy app
 ```
 
-Unit tests use temporary keys and SQLite files and need no Docker. The test
-`tests/test_migrations_integration.py` is skipped unless
-`AI_TEST_DATABASE_URL` is set. Only point it at the dedicated `ai_db` database;
-it applies the service's migrations twice and checks readiness without
-resetting the database or volume.
+Unit tests use temporary keys and SQLite files and need no Docker. P03 unit
+tests cover envelope/schema validation, malformed JSON, retry decisions,
+registry dispatch, and configuration.
+
+The integration tests in `tests/test_messaging_integration.py` are skipped
+unless both `AI_TEST_DATABASE_URL` and `RABBITMQ_URL` are set. They use a
+per-test queue name and `runId`, do not reset volumes, and clean only their own
+rows/queues. They cover duplicate delivery, handler rollback to DLQ, and
+malformed JSON.
 
 Run just that opt-in test with `python -m pytest -m integration` after setting
-`AI_TEST_DATABASE_URL` to the dedicated `ai_db` URL.
-
+`AI_TEST_DATABASE_URL` to the dedicated `ai_db` URL and `RABBITMQ_URL` to the
+local broker.
 ## Recommendation simulator (R11)
 
 Run from `ai-service/` with Python 3.13. The output directory must be empty.
@@ -187,7 +305,7 @@ app/
   security.py             Shared JWT principal and role dependencies
   routers/health.py       Public liveness/readiness routes
   migrations/             Alembic environment and ordered SQL revisions
-  messaging/              Reserved for P03/P05
+  messaging/              RabbitMQ consumer, topology, validator, inbox, registry
   projections/            Reserved for P04
   fraud/                  Reserved for F12/F15/F17/F18
   recommend/              Reserved for R12-R16
@@ -203,10 +321,9 @@ tests/                    Unit tests and opt-in database integration tests
 - **Add a migration:** add a numbered revision in
   `app/migrations/versions/`; P06's `ai-migrate` will run the same
   `python -m app.migrate upgrade` command.
-- **Add consumers/startup work:** P03/P05 may add service-owned consumer code
-  in `app/messaging/` and integrate lifecycle startup/shutdown through the
-  lifespan in `app/main.py`. No broker configuration or consumer is active in
-  P02.
+- **Add consumers/startup work:** P03 owns the service consumer in
+  `app/messaging/`; P05 may add outbox publication later. Lifecycle startup/
+  shutdown stays in `app/main.py`.
 - **Read configuration:** use typed settings from `app/config.py`. Database
   configuration is constrained to `ai_db`; do not query or import another
   service's database or code.
@@ -219,7 +336,11 @@ tests/                    Unit tests and opt-in database integration tests
 
 ## Decisions and pending platform work
 
-P02 implements the service foundation described in the [D01 decisions](../docs/D01_CONTRACT_DECISIONS.md). The seven business APIs and the fraud.flagged event are assigned to later tasks in the [task plan](../Task_Plan_AI.xlsx).
+P03 implements the consumer foundation described in the
+[D01 decisions](../docs/D01_CONTRACT_DECISIONS.md). D01 confirms
+`queue.ai.events`, the three Auction bindings, 5-second retry TTL, and three
+retries. The seven AI APIs and `fraud.flagged` remain assigned to later tasks
+in the [task plan](../Task_Plan_AI.xlsx).
 
 P06 remains responsible for the Dockerfile, Compose services and health
 probes, `ai_db` and its dedicated role, KrakenD routing, and passing the

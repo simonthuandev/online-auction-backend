@@ -12,6 +12,9 @@ from starlette.responses import Response
 from app.config import Settings, get_settings
 from app.errors import handle_http_exception, handle_unexpected_exception, handle_validation_error
 from app.logging_config import configure_logging
+from app.messaging.consumer import RabbitMQConsumer
+from app.messaging.handlers import register_temporary_handlers
+from app.messaging.registry import EventHandlerRegistry
 from app.routers.health import router as health_router
 
 logger = logging.getLogger("ai_service")
@@ -34,8 +37,16 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         application.title = settings.service_name
         application.version = settings.service_version
         configure_logging(settings)
+        registry = EventHandlerRegistry()
+        register_temporary_handlers(registry)
+        consumer = RabbitMQConsumer(settings, registry)
+        application.state.consumer = consumer
+        await consumer.start()
         logger.info("service_started", extra={"service": settings.service_name})
-        yield
+        try:
+            yield
+        finally:
+            await consumer.stop()
 
     application = FastAPI(
         title="AI Service",

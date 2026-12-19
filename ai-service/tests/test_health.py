@@ -25,7 +25,30 @@ def test_readyz_returns_ready_when_database_and_migrations_are_ready(
         response = client.get("/readyz")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready"}
+    assert response.json() == {
+        "status": "ready",
+        "dependencies": {
+            "database": "ready",
+            "broker": "disabled",
+        },
+    }
+
+
+def test_readyz_reports_broker_degraded_without_failing_database(
+    settings: Settings,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("app.routers.health.check_readiness", lambda *_args: True)
+    with TestClient(create_app(lambda: settings)) as client:
+        client.app.state.consumer._status = "degraded"
+        response = client.get("/readyz")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "degraded"
+    assert response.json()["dependencies"] == {
+        "database": "ready",
+        "broker": "degraded",
+    }
 
 
 def test_readyz_returns_platform_error_envelope_when_not_ready(
