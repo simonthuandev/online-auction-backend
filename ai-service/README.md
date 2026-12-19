@@ -294,6 +294,40 @@ R13 can load `auctions.csv` into auction projections and either seed
 `Idempotency-Key`) while ingesting `bid`/`won` through the broker projection
 path.
 
+## Product vectors and similar auctions (R12)
+
+R12 fits TF-IDF once per product snapshot. It uses title, description,
+`category.name` (or `categoryId` when the name is missing), and condition.
+Missing or blank fields contribute no terms. Vectors are L2-normalized and
+stored as sparse JSON weights in the AI-owned `ProductVector` table. The
+product UUID is the primary key. A rebuild replaces the snapshot in one
+transaction and assigns the same `modelVersion` to every row.
+
+To exercise the rebuild offline, set `AI_DATABASE_URL` to a dedicated test
+`ai_db` and run the following from `ai-service/` using a fresh output directory:
+
+```powershell
+python -m app.migrate upgrade
+python -m app.simulate.recommendation --seed 42 --days 7 --users 10 --auctions-per-day 6 --output-dir "$env:TEMP/auction-r12-demo"
+python -m app.recommend.rebuild_vectors --auctions-csv "$env:TEMP/auction-r12-demo/auctions.csv"
+python -m pytest tests/test_recommend_content.py
+```
+
+The rebuild command replaces all existing product vectors in the configured
+database. The CSV may include a `categoryId` column for rows with a blank
+`category` field. Rows with missing or extra columns fail before any write.
+For evaluation at time `t`, supply only the catalog visible at
+`t` (`publishedAt <= t` for R11 fixtures) when fitting the snapshot.
+
+Call `load_product_vectors(connection)` to read the current snapshot and pass
+it to `rank_similar_auctions(source, candidates, vectors, limit=10)`. The
+ranker returns auction IDs and cosine scores, excludes the source auction, and
+breaks ties by auction UUID. A missing or empty source vector produces an empty
+list, as does a candidate pool with no positive cosine scores. The caller
+selects eligible candidates. R14–R16 handle eligibility, fallback, and HTTP
+integration. Use an empty, dedicated `AI_TEST_DATABASE_URL` to run the opt-in
+PostgreSQL snapshot test.
+
 ## Package layout and integration points
 
 ```text
@@ -308,7 +342,7 @@ app/
   messaging/              RabbitMQ consumer, topology, validator, inbox, registry
   projections/            Reserved for P04
   fraud/                  Reserved for F12/F15/F17/F18
-  recommend/              Reserved for R12-R16
+  recommend/              Product vectors, content ranking, and future recommendation work
   simulate/               Reserved for R11/F14
   demo/                   Reserved for P08
   models/                 Reserved for service-owned models
@@ -332,7 +366,7 @@ tests/                    Unit tests and opt-in database integration tests
   in the business handler when those routes are added.
 - **Feature packages:** P04 owns projections; F12/F15/F17/F18 own fraud
   behavior; R12-R16 own recommendations; R11/F14 own simulation; P08 owns
-  demo fixtures. These packages contain no business implementation yet.
+  demo fixtures.
 
 ## Decisions and pending platform work
 
