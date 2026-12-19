@@ -1,0 +1,72 @@
+import shutil
+from pathlib import Path
+
+from sqlalchemy import create_engine, inspect, text
+
+from app.migrate import ALEMBIC_INI, upgrade
+
+
+def _copy_migrations(destination: Path) -> Path:
+    source = ALEMBIC_INI.parent / "app" / "migrations"
+    copied = destination / "migrations"
+    shutil.copytree(source, copied)
+    config_path = destination / "alembic.ini"
+    config_path.write_text(
+        f"[alembic]\nscript_location = {copied.as_posix()}\nsqlalchemy.url = sqlite:///unused.db\n",
+        encoding="utf-8",
+    )
+    return config_path
+
+
+def test_upgrade_is_idempotent_and_records_baseline(tmp_path: Path) -> None:
+    database_path = tmp_path / "ai_db.sqlite"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    upgrade(database_url)
+    upgrade(database_url)
+
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
+        assert rows == [("0001_baseline",)]
+        assert inspect(engine).get_table_names() == ["alembic_version"]
+    finally:
+        engine.dispose()
+
+
+def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) -> None:
+    migrations_path = tmp_path / "migrations"
+    config_path = _copy_migrations(tmp_path)
+    failing = migrations_path / "versions" / "0002_failing.py"
+    failing.write_text(
+        "from alembic import op\n"
+        "revision = '0002_failing'\n"
+        "down_revision = '0001_baseline'\n"
+        "branch_labels = None\n"
+        "depends_on = None\n"
+        "def upgrade():\n"
+        "    op.execute('CREATE TABLE rollback_probe (id INTEGER PRIMARY KEY)')\n"
+        "    raise RuntimeError('deliberate migration failure')\n"
+        "def downgrade():\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+    database_path = tmp_path / "failed.sqlite"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+
+    try:
+        upgrade(database_url, config_path)
+    except RuntimeError as error:
+        assert "deliberate migration failure" in str(error)
+    else:
+        raise AssertionError("failed revision unexpectedly succeeded")
+
+    engine = create_engine(database_url)
+    try:
+        inspector = inspect(engine)
+        assert "rollback_probe" not in inspector.get_table_names()
+        with engine.connect() as connection:
+            rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
+        assert rows == [("0001_baseline",)]
+    finally:
+        engine.dispose()
