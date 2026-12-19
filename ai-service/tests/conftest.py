@@ -39,6 +39,7 @@ def settings(key_pair: tuple[str, str, Path]) -> Settings:
         jwt_issuer="online-auction",
         jwt_audience="online-auction-api",
         ai_consumer_enabled=False,
+        ai_outbox_enabled=False,
         ai_bootstrap_enabled=False,
         ai_enrichment_enabled=False,
     )

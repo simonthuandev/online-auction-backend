@@ -73,6 +73,13 @@ or private key belongs in this repository.
 | `AI_ENRICHMENT_INTERVAL_SECONDS` | No | `30`; category scan interval |
 | `AI_ENRICHMENT_RETRY_BACKOFF_SECONDS` | No | `5`; retry interval after worker failure |
 | `AI_ENRICHMENT_MAX_PER_CYCLE` | No | `20`; maximum rows enriched per cycle |
+| `AI_OUTBOX_ENABLED` | No | `true`; enable the transactional outbox relay |
+| `AI_OUTBOX_POLL_INTERVAL_SECONDS` | No | `1`; relay poll interval |
+| `AI_OUTBOX_BATCH_SIZE` | No | `10`; rows leased per poll |
+| `AI_OUTBOX_LEASE_SECONDS` | No | `15`; lease duration |
+| `AI_OUTBOX_BACKOFF_MIN_SECONDS` | No | `1`; initial retry backoff |
+| `AI_OUTBOX_BACKOFF_MAX_SECONDS` | No | `60`; retry backoff ceiling |
+| `AI_OUTBOX_LEASE_OWNER` | No | Empty; defaults to hostname plus PID |
 
 ## Run
 
@@ -134,6 +141,44 @@ is copied to the DLQ as `{ "malformed": "<raw UTF-8 bytes>" }`.
 The consumer uses `aio-pika==9.5.5` with publisher confirms. The database
 handler runs through an async SQLAlchemy session, so the event loop is not
 blocked by synchronous database calls.
+
+## Transactional outbox and relay (P05)
+
+`OutboxEvent` is owned by `ai_db`. Business handlers must use the supplied
+async SQLAlchemy session and call `enqueue_event(session, event)` in the same
+transaction as their score/case write. The helper validates the event against
+`contracts/events`, allocates the next aggregate version under a PostgreSQL
+transaction advisory lock, and inserts the durable envelope. It never publishes
+after commit.
+
+F17 can build and enqueue a fraud alert with:
+
+```python
+event = build_fraud_flagged_event(
+    case_id=case_id,
+    auction_id=auction_id,
+    bidder_id=bidder_id,
+    score=score,
+    reasons=reasons,
+    model_version="rules-v1",
+    flagged_at=flagged_at,
+    correlation_id=correlation_id,
+)
+await enqueue_event(session, event)
+```
+
+The relay is a background task in the FastAPI lifespan. It leases due rows with
+`SELECT ... FOR UPDATE SKIP LOCKED`, preserves aggregate version order, asserts
+the durable topic exchange `ai_exchange`, and waits for publisher confirms.
+Successful rows become `SENT`; publish errors increment attempts, sanitize the
+error, clear the lease, and apply capped exponential backoff. A crash after
+publish and before the database update is safe because the same `eventId` is
+published again.
+
+Broker loss does not stop HTTP or business writes. `/readyz` reports
+`dependencies.broker` and `dependencies.relay` as degraded until the relay
+reconnects. The relay is not a notification consumer and does not add P07's
+Notification queue binding or `FRAUD_ALERT` enum.
 
 ### Inbox transaction
 

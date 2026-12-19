@@ -14,6 +14,7 @@ from app.errors import handle_http_exception, handle_unexpected_exception, handl
 from app.logging_config import configure_logging
 from app.messaging.consumer import RabbitMQConsumer
 from app.messaging.registry import EventHandlerRegistry
+from app.messaging.relay import OutboxRelay
 from app.projections.handlers import register_projection_handlers
 from app.projections.maintenance import ProjectionMaintenance
 from app.routers.health import router as health_router
@@ -42,14 +43,18 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         register_projection_handlers(registry)
         consumer = RabbitMQConsumer(settings, registry)
         application.state.consumer = consumer
+        relay = OutboxRelay(settings)
+        application.state.relay = relay
         maintenance = ProjectionMaintenance(settings)
         application.state.projection_maintenance = maintenance
         await maintenance.start()
         await consumer.start()
+        await relay.start()
         logger.info("service_started", extra={"service": settings.service_name})
         try:
             yield
         finally:
+            await relay.stop()
             await consumer.stop()
             await maintenance.stop()
 

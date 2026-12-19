@@ -28,10 +28,11 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
     try:
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0004_projection_tables",)]
+        assert rows == [("0005_outbox_event",)]
         assert inspect(engine).get_table_names() == [
             "AuctionProjection",
             "BidProjection",
+            "OutboxEvent",
             "ProcessedEvent",
             "ProductVector",
             "alembic_version",
@@ -50,6 +51,25 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
             column["name"]: column for column in inspect(engine).get_columns("BidProjection")
         }
         assert {"bidId", "auctionId", "bidderId", "amount"} <= set(bid_columns)
+        outbox_columns = {
+            column["name"]: column for column in inspect(engine).get_columns("OutboxEvent")
+        }
+        assert {
+            "id",
+            "aggregateId",
+            "aggregateVersion",
+            "exchange",
+            "routingKey",
+            "envelope",
+            "status",
+            "attempts",
+            "availableAt",
+            "leaseUntil",
+            "leaseOwner",
+            "lastError",
+            "createdAt",
+            "sentAt",
+        } <= set(outbox_columns)
     finally:
         engine.dispose()
 
@@ -61,7 +81,7 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
     failing.write_text(
         "from alembic import op\n"
         "revision = '0005_failing'\n"
-        "down_revision = '0004_projection_tables'\n"
+        "down_revision = '0005_outbox_event'\n"
         "branch_labels = None\n"
         "depends_on = None\n"
         "def upgrade():\n"
@@ -87,6 +107,6 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
         assert "rollback_probe" not in inspector.get_table_names()
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0004_projection_tables",)]
+        assert rows == [("0005_outbox_event",)]
     finally:
         engine.dispose()
