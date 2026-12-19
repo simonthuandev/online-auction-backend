@@ -19,7 +19,16 @@ def readiness(request: Request) -> Any:
     settings = request.app.state.settings
     request_id = request.state.request_id
     if check_readiness(settings, request_id):
-        return {"status": "ready"}
+        consumer = getattr(request.app.state, "consumer", None)
+        broker = consumer.broker_status if consumer is not None else "disabled"
+        status = "ready" if broker in {"ready", "disabled"} else "degraded"
+        return {
+            "status": status,
+            "dependencies": {
+                "database": "ready",
+                "broker": broker,
+            },
+        }
     return JSONResponse(
         status_code=503,
         content=error_content(request, "SERVICE_NOT_READY", "Service is not ready"),

@@ -1,12 +1,13 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+DEFAULT_EVENT_SCHEMA_DIR = Path(__file__).resolve().parents[2] / "contracts" / "events"
 
 
 def validate_ai_database_url(value: str) -> str:
@@ -65,11 +66,90 @@ class Settings(BaseSettings):
         le=30,
         validation_alias="AI_DB_CONNECT_TIMEOUT_SECONDS",
     )
+    rabbitmq_url: str | None = Field(default=None, validation_alias="RABBITMQ_URL")
+    rabbitmq_user: str = Field(default="auction", validation_alias="RABBITMQ_USER")
+    rabbitmq_password: str = Field(default="", validation_alias="RABBITMQ_PASSWORD")
+    rabbitmq_host: str = Field(default="localhost", validation_alias="RABBITMQ_HOST")
+    rabbitmq_port: int = Field(default=5672, ge=1, le=65535, validation_alias="RABBITMQ_PORT")
+    ai_consumer_enabled: bool = Field(default=True, validation_alias="AI_CONSUMER_ENABLED")
+    ai_consumer_allow_demo: bool | None = Field(
+        default=None,
+        validation_alias="AI_CONSUMER_ALLOW_DEMO",
+    )
+    ai_consumer_queue: str = Field(
+        default="queue.ai.events",
+        validation_alias="AI_CONSUMER_QUEUE",
+    )
+    ai_consumer_exchange: str = Field(
+        default="auction_exchange",
+        validation_alias="AI_CONSUMER_EXCHANGE",
+    )
+    ai_consumer_routing_keys: list[str] = Field(
+        default_factory=lambda: [
+            "auction.started",
+            "bid.placed",
+            "auction.ended",
+        ],
+        validation_alias="AI_CONSUMER_ROUTING_KEYS",
+    )
+    ai_consumer_prefetch: int = Field(
+        default=10,
+        ge=1,
+        le=100,
+        validation_alias="AI_CONSUMER_PREFETCH",
+    )
+    ai_consumer_retry_count: int = Field(
+        default=3,
+        ge=0,
+        le=10,
+        validation_alias="AI_CONSUMER_RETRY_COUNT",
+    )
+    ai_consumer_retry_ttl_ms: int = Field(
+        default=5000,
+        ge=1,
+        validation_alias="AI_CONSUMER_RETRY_TTL_MS",
+    )
+    ai_event_schema_dir: Path = Field(
+        default=DEFAULT_EVENT_SCHEMA_DIR,
+        validation_alias="AI_EVENT_SCHEMA_DIR",
+    )
 
     @field_validator("ai_database_url")
     @classmethod
     def database_is_ai_db(cls, value: str) -> str:
         return validate_ai_database_url(value)
+
+    @field_validator("ai_consumer_routing_keys", mode="before")
+    @classmethod
+    def split_routing_keys(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("ai_consumer_routing_keys")
+    @classmethod
+    def routing_keys_are_ai_supported(cls, value: list[str]) -> list[str]:
+        allowed = {"auction.started", "bid.placed", "auction.ended"}
+        unsupported = set(value) - allowed
+        if unsupported:
+            raise ValueError("unsupported AI consumer routing key")
+        return value
+
+    @property
+    def rabbitmq_connection_url(self) -> str:
+        if self.rabbitmq_url:
+            return self.rabbitmq_url
+        user = quote(self.rabbitmq_user, safe="")
+        password = quote(self.rabbitmq_password, safe="")
+        return f"amqp://{user}:{password}@{self.rabbitmq_host}:{self.rabbitmq_port}/"
+
+    @property
+    def allow_demo_events(self) -> bool:
+        if self.ai_environment == "production":
+            return False
+        if self.ai_consumer_allow_demo is not None:
+            return self.ai_consumer_allow_demo
+        return True
 
 
 def get_database_url(env_file: str | Path | None = ROOT_ENV_FILE) -> str:
@@ -86,6 +166,15 @@ _ENV_NAMES = {
     "jwt_public_key_path": "JWT_PUBLIC_KEY_PATH",
     "jwt_issuer": "JWT_ISSUER",
     "jwt_audience": "JWT_AUDIENCE",
+    "rabbitmq_url": "RABBITMQ_URL",
+    "ai_consumer_enabled": "AI_CONSUMER_ENABLED",
+    "ai_consumer_queue": "AI_CONSUMER_QUEUE",
+    "ai_consumer_exchange": "AI_CONSUMER_EXCHANGE",
+    "ai_consumer_routing_keys": "AI_CONSUMER_ROUTING_KEYS",
+    "ai_consumer_prefetch": "AI_CONSUMER_PREFETCH",
+    "ai_consumer_retry_count": "AI_CONSUMER_RETRY_COUNT",
+    "ai_consumer_retry_ttl_ms": "AI_CONSUMER_RETRY_TTL_MS",
+    "ai_event_schema_dir": "AI_EVENT_SCHEMA_DIR",
 }
 
 
@@ -112,5 +201,10 @@ def get_settings(env_file: str | Path | None = ROOT_ENV_FILE) -> Settings:
         raise RuntimeError(
             "Invalid AI service configuration: JWT_PUBLIC_KEY_PATH must point "
             "to a readable public key file"
+        ) from None
+    if not settings.ai_event_schema_dir.is_dir():
+        raise RuntimeError(
+            "Invalid AI service configuration: AI_EVENT_SCHEMA_DIR must point "
+            "to a readable event schema directory"
         ) from None
     return settings

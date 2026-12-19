@@ -1,8 +1,9 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from app.config import get_database_url, get_settings
+from app.config import Settings, get_database_url, get_settings
 
 
 def test_missing_required_environment_is_reported_without_values(
@@ -54,3 +55,60 @@ def test_invalid_database_url_errors_do_not_echo_credentials(
         get_database_url(env_file=None)
 
     assert "do-not-print-this" not in str(error.value)
+
+
+def test_consumer_routing_keys_parse_comma_separated_values(
+    settings: Settings,
+) -> None:
+    configured = Settings(
+        ai_database_url=settings.ai_database_url,
+        jwt_public_key_path=settings.jwt_public_key_path,
+        jwt_issuer=settings.jwt_issuer,
+        jwt_audience=settings.jwt_audience,
+        ai_environment="test",
+        ai_consumer_routing_keys="auction.started,bid.placed",
+    )
+
+    assert configured.ai_consumer_routing_keys == [
+        "auction.started",
+        "bid.placed",
+    ]
+
+
+def test_consumer_routing_keys_reject_payment_event(settings: Settings) -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            ai_database_url=settings.ai_database_url,
+            jwt_public_key_path=settings.jwt_public_key_path,
+            jwt_issuer=settings.jwt_issuer,
+            jwt_audience=settings.jwt_audience,
+            ai_environment="test",
+            ai_consumer_routing_keys="payment.succeeded",
+        )
+
+
+def test_consumer_demo_default_follows_environment(settings: Settings) -> None:
+    assert settings.allow_demo_events is True
+    assert (
+        settings.model_copy(
+            update={
+                "ai_environment": "production",
+                "ai_consumer_allow_demo": True,
+            }
+        ).allow_demo_events
+        is False
+    )
+
+
+def test_rabbitmq_url_uses_platform_user_and_password(settings: Settings) -> None:
+    configured = settings.model_copy(
+        update={
+            "rabbitmq_url": None,
+            "rabbitmq_user": "auction",
+            "rabbitmq_password": "p@ss",
+            "rabbitmq_host": "broker",
+            "rabbitmq_port": 5673,
+        },
+    )
+
+    assert configured.rabbitmq_connection_url == ("amqp://auction:p%40ss@broker:5673/")
