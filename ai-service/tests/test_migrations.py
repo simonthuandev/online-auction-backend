@@ -18,7 +18,7 @@ def _copy_migrations(destination: Path) -> Path:
     return config_path
 
 
-def test_upgrade_is_idempotent_and_records_projection_tables(tmp_path: Path) -> None:
+def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
     database_path = tmp_path / "ai_db.sqlite"
     database_url = f"sqlite:///{database_path.as_posix()}"
     upgrade(database_url)
@@ -28,11 +28,12 @@ def test_upgrade_is_idempotent_and_records_projection_tables(tmp_path: Path) -> 
     try:
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0003_projection_tables",)]
+        assert rows == [("0004_projection_tables",)]
         assert inspect(engine).get_table_names() == [
             "AuctionProjection",
             "BidProjection",
             "ProcessedEvent",
+            "ProductVector",
             "alembic_version",
         ]
         columns = {
@@ -56,11 +57,11 @@ def test_upgrade_is_idempotent_and_records_projection_tables(tmp_path: Path) -> 
 def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) -> None:
     migrations_path = tmp_path / "migrations"
     config_path = _copy_migrations(tmp_path)
-    failing = migrations_path / "versions" / "0003_failing.py"
+    failing = migrations_path / "versions" / "0005_failing.py"
     failing.write_text(
         "from alembic import op\n"
-        "revision = '0003_failing'\n"
-        "down_revision = '0003_projection_tables'\n"
+        "revision = '0005_failing'\n"
+        "down_revision = '0004_projection_tables'\n"
         "branch_labels = None\n"
         "depends_on = None\n"
         "def upgrade():\n"
@@ -86,6 +87,6 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
         assert "rollback_probe" not in inspector.get_table_names()
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0003_projection_tables",)]
+        assert rows == [("0004_projection_tables",)]
     finally:
         engine.dispose()

@@ -26,17 +26,17 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/auth.json). Dev cung cấp `GE
 | `GET /api/auth/health` | `auth_get__api_auth_health` | public  | completed |
 | `GET /internal/auth/dependencies` | `auth_get__internal_auth_dependencies` | internal  | completed |
 | `GET /internal/auth/users/{id}/contact` | `auth_get__internal_auth_users_id_contact` | internal | implemented |
-| `POST /api/auth/register` | `auth_post__api_auth_register` | public  | completed |
-| `POST /api/auth/login` | `auth_post__api_auth_login` | public  | completed |
-| `POST /api/auth/refresh` | `auth_post__api_auth_refresh` | public  | completed |
-| `POST /api/auth/logout` | `auth_post__api_auth_logout` | public  | completed |
+| `POST /api/auth/register` | `auth_post__api_auth_register` | public  | implemented |
+| `POST /api/auth/login` | `auth_post__api_auth_login` | public  | implemented |
+| `POST /api/auth/refresh` | `auth_post__api_auth_refresh` | public  | implemented |
+| `POST /api/auth/logout` | `auth_post__api_auth_logout` | public  | implemented |
 | `GET /api/auth/google/url` | `auth_get__api_auth_google_url` | public  | implemented |
 | `POST /api/auth/google` | `auth_post__api_auth_google` | public  | implemented |
 | `GET /api/auth/me` | `auth_get__api_auth_me` | bearer  | implemented |
 | `PATCH /api/auth/me` | `auth_patch__api_auth_me` | bearer  | implemented |
 | `PATCH /api/admin/users/{id}/role` | `auth_patch__api_admin_users_id_role` | bearer ADMIN | implemented |
 
-Completed là code thật qua controller. Implemented là handler nghiệp vụ đăng ký qua `src/service-handlers.ts`. Planned trả 501 khi chưa đăng ký handler. Demo internal chỉ bật dev/test và ghi PlatformProbe, chưa thay đổi bảng nghiệp vụ. Ownership phải kiểm tra trong handler, không chỉ dựa role.
+Completed là các route health/dependencies nền tảng. Implemented là handler nghiệp vụ đăng ký qua `src/service-handlers.ts`. Planned trả 501 khi chưa đăng ký handler. Demo internal chỉ bật dev/test và ghi PlatformProbe, chưa thay đổi bảng nghiệp vụ. Ownership phải kiểm tra trong handler, không chỉ dựa role.
 
 ### Ví dụ API Xác thực & Bảo mật (`[AUTH-03]`)
 

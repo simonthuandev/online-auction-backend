@@ -8,7 +8,6 @@ import { JwtService } from '@nestjs/jwt';
 import { createHash, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service.js';
-import { AuthController } from './auth.controller.js';
 import type { GoogleOAuthService } from './google-oauth.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { User, RefreshToken, Prisma } from '@prisma/client/auth/index.js';
@@ -27,9 +26,8 @@ process.env.JWT_KEY_ID = process.env.JWT_KEY_ID || 'dev-key-1';
 const hash = (value: string) =>
   createHash('sha256').update(value).digest('hex');
 
-describe('AuthService & AuthController (Unit Tests)', () => {
+describe('AuthService (Unit Tests)', () => {
   let authService: AuthService;
-  let authController: AuthController;
   let jwtService: JwtService;
 
   let mockPrisma: {
@@ -151,7 +149,6 @@ describe('AuthService & AuthController (Unit Tests)', () => {
       mockPrisma as unknown as PrismaService,
       mockGoogleOAuth as unknown as GoogleOAuthService,
     );
-    authController = new AuthController(authService);
   });
 
   describe('JWT Claims Validation (verifyRefresh)', () => {
@@ -622,63 +619,6 @@ describe('AuthService & AuthController (Unit Tests)', () => {
       const result = await authService.logout(token);
       expect(result).toEqual({ revoked: true });
       expect(mockPrisma.refreshToken.updateMany).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('AuthController delegation', () => {
-    it('delegates register to authService.register', async () => {
-      const registerSpy = vi
-        .spyOn(authService, 'register')
-        .mockResolvedValue(sampleUser);
-
-      const body = {
-        email: 'test@auction.test',
-        password: 'Password123!',
-        name: 'Test',
-      };
-      const result = await authController.register(body);
-
-      expect(registerSpy).toHaveBeenCalledWith(body);
-      expect(result).toEqual(sampleUser);
-    });
-
-    it('delegates login to authService.login', async () => {
-      const loginSpy = vi.spyOn(authService, 'login').mockResolvedValue({
-        accessToken: 'at-token',
-        refreshToken: 'rt-token',
-      });
-
-      const body = { email: 'test@auction.test', password: 'Password123!' };
-      const result = await authController.login(body);
-
-      expect(loginSpy).toHaveBeenCalledWith(body);
-      expect(result).toEqual({
-        accessToken: 'at-token',
-        refreshToken: 'rt-token',
-      });
-    });
-
-    it('delegates refresh to authService.refresh', async () => {
-      const refreshSpy = vi.spyOn(authService, 'refresh').mockResolvedValue({
-        accessToken: 'new-at',
-        refreshToken: 'new-rt',
-      });
-
-      const result = await authController.refresh('rt-token');
-
-      expect(refreshSpy).toHaveBeenCalledWith('rt-token');
-      expect(result).toEqual({ accessToken: 'new-at', refreshToken: 'new-rt' });
-    });
-
-    it('delegates logout to authService.logout', async () => {
-      const logoutSpy = vi
-        .spyOn(authService, 'logout')
-        .mockResolvedValue({ revoked: true });
-
-      const result = await authController.logout('rt-token');
-
-      expect(logoutSpy).toHaveBeenCalledWith('rt-token');
-      expect(result).toEqual({ revoked: true });
     });
   });
 
