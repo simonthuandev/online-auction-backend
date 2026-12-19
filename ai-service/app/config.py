@@ -1,9 +1,11 @@
 from functools import lru_cache
+from os import getpid
 from pathlib import Path
+from socket import gethostname
 from typing import Literal
 from urllib.parse import quote, unquote, urlsplit
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -182,6 +184,40 @@ class Settings(BaseSettings):
         le=1000,
         validation_alias="AI_ENRICHMENT_MAX_PER_CYCLE",
     )
+    ai_outbox_enabled: bool = Field(
+        default=True,
+        validation_alias="AI_OUTBOX_ENABLED",
+    )
+    ai_outbox_poll_interval_seconds: float = Field(
+        default=1,
+        ge=0.1,
+        validation_alias="AI_OUTBOX_POLL_INTERVAL_SECONDS",
+    )
+    ai_outbox_batch_size: int = Field(
+        default=10,
+        ge=1,
+        le=1000,
+        validation_alias="AI_OUTBOX_BATCH_SIZE",
+    )
+    ai_outbox_lease_seconds: float = Field(
+        default=15,
+        ge=1,
+        validation_alias="AI_OUTBOX_LEASE_SECONDS",
+    )
+    ai_outbox_backoff_min_seconds: float = Field(
+        default=1,
+        ge=0,
+        validation_alias="AI_OUTBOX_BACKOFF_MIN_SECONDS",
+    )
+    ai_outbox_backoff_max_seconds: float = Field(
+        default=60,
+        ge=0,
+        validation_alias="AI_OUTBOX_BACKOFF_MAX_SECONDS",
+    )
+    ai_outbox_lease_owner: str | None = Field(
+        default=None,
+        validation_alias="AI_OUTBOX_LEASE_OWNER",
+    )
 
     @field_validator("ai_database_url")
     @classmethod
@@ -204,6 +240,12 @@ class Settings(BaseSettings):
             raise ValueError("unsupported AI consumer routing key")
         return value
 
+    @model_validator(mode="after")
+    def outbox_backoff_is_bounded(self) -> "Settings":
+        if self.ai_outbox_backoff_max_seconds < self.ai_outbox_backoff_min_seconds:
+            raise ValueError("AI_OUTBOX_BACKOFF_MAX_SECONDS must not be below minimum")
+        return self
+
     @property
     def rabbitmq_connection_url(self) -> str:
         if self.rabbitmq_url:
@@ -219,6 +261,10 @@ class Settings(BaseSettings):
         if self.ai_consumer_allow_demo is not None:
             return self.ai_consumer_allow_demo
         return True
+
+    @property
+    def outbox_lease_owner(self) -> str:
+        return self.ai_outbox_lease_owner or f"{gethostname()}-{getpid()}"
 
 
 def get_database_url(env_file: str | Path | None = ROOT_ENV_FILE) -> str:
@@ -258,6 +304,13 @@ _ENV_NAMES = {
     "ai_enrichment_interval_seconds": "AI_ENRICHMENT_INTERVAL_SECONDS",
     "ai_enrichment_retry_backoff_seconds": "AI_ENRICHMENT_RETRY_BACKOFF_SECONDS",
     "ai_enrichment_max_per_cycle": "AI_ENRICHMENT_MAX_PER_CYCLE",
+    "ai_outbox_enabled": "AI_OUTBOX_ENABLED",
+    "ai_outbox_poll_interval_seconds": "AI_OUTBOX_POLL_INTERVAL_SECONDS",
+    "ai_outbox_batch_size": "AI_OUTBOX_BATCH_SIZE",
+    "ai_outbox_lease_seconds": "AI_OUTBOX_LEASE_SECONDS",
+    "ai_outbox_backoff_min_seconds": "AI_OUTBOX_BACKOFF_MIN_SECONDS",
+    "ai_outbox_backoff_max_seconds": "AI_OUTBOX_BACKOFF_MAX_SECONDS",
+    "ai_outbox_lease_owner": "AI_OUTBOX_LEASE_OWNER",
 }
 
 

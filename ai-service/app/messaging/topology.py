@@ -1,5 +1,5 @@
 from aio_pika import ExchangeType
-from aio_pika.abc import AbstractQueue, AbstractRobustChannel
+from aio_pika.abc import AbstractExchange, AbstractQueue, AbstractRobustChannel
 
 from app.config import Settings
 
@@ -34,3 +34,13 @@ async def declare_topology(
     for routing_key in settings.ai_consumer_routing_keys:
         await main_queue.bind(exchange, routing_key=routing_key)
     return main_queue
+
+
+async def declare_ai_exchange(
+    channel: AbstractRobustChannel,
+) -> AbstractExchange:
+    return await channel.declare_exchange(
+        "ai_exchange",
+        ExchangeType.TOPIC,
+        durable=True,
+    )

@@ -21,18 +21,27 @@ def readiness(request: Request) -> Any:
     if check_readiness(settings, request_id):
         consumer = getattr(request.app.state, "consumer", None)
         broker = consumer.broker_status if consumer is not None else "disabled"
+        relay = getattr(request.app.state, "relay", None)
+        relay_status = relay.broker_status if relay is not None else "disabled"
         maintenance = getattr(request.app.state, "projection_maintenance", None)
         bootstrap = maintenance.bootstrap_status if maintenance is not None else "disabled"
         status = (
             "ready"
-            if broker in {"ready", "disabled"} and bootstrap in {"ready", "disabled"}
+            if broker in {"ready", "disabled"}
+            and relay_status in {"ready", "disabled"}
+            and bootstrap in {"ready", "disabled"}
             else "degraded"
         )
         return {
             "status": status,
             "dependencies": {
                 "database": "ready",
-                "broker": broker,
+                "broker": (
+                    "ready"
+                    if broker in {"ready", "disabled"} and relay_status in {"ready", "disabled"}
+                    else "degraded"
+                ),
+                "relay": relay_status,
                 "bootstrap": bootstrap,
             },
         }
