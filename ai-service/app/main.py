@@ -1,0 +1,70 @@
+import logging
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, HTTPException, Request
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
+
+from app.config import Settings, get_settings
+from app.errors import handle_http_exception, handle_unexpected_exception
+from app.logging_config import configure_logging
+from app.routers.health import router as health_router
+
+logger = logging.getLogger("ai_service")
+
+
+def request_id_from_header(value: str | None) -> str:
+    if value:
+        try:
+            return str(UUID(value))
+        except ValueError:
+            pass
+    return str(uuid4())
+
+
+def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        settings = settings_loader()
+        application.state.settings = settings
+        application.title = settings.service_name
+        application.version = settings.service_version
+        configure_logging(settings)
+        logger.info("service_started", extra={"service": settings.service_name})
+        yield
+
+    application = FastAPI(
+        title="AI Service",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    application.include_router(health_router)
+    application.add_exception_handler(HTTPException, handle_http_exception)
+    application.add_exception_handler(Exception, handle_unexpected_exception)
+
+    @application.middleware("http")
+    async def attach_request_id(
+        request: Request,
+        call_next: RequestResponseEndpoint,
+    ) -> Response:
+        request_id = request_id_from_header(request.headers.get("x-request-id"))
+        request.state.request_id = request_id
+        response = await call_next(request)
+        response.headers["X-Request-Id"] = request_id
+        logger.info(
+            "http_request",
+            extra={
+                "request_id": request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+            },
+        )
+        return response
+
+    return application
+
+
+app = create_app()
