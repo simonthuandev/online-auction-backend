@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.messaging.envelope import IntegrationEvent, parse_event
 from app.messaging.errors import MalformedJsonError, PermanentMessageError
-from app.messaging.handlers import register_temporary_handlers
 from app.messaging.registry import EventHandlerRegistry
 from app.messaging.retry import decide_retry, retry_count_from_headers
+from app.projections.handlers import register_projection_handlers
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "contracts" / "events"
 
@@ -143,9 +143,37 @@ def test_registry_rejects_missing_handler() -> None:
         asyncio.run(registry.dispatch(cast(AsyncSession, object()), event))
 
 
-def test_temporary_handlers_are_registered_for_ai_event_names() -> None:
+def test_projection_handlers_are_registered_for_ai_event_names() -> None:
     registry = EventHandlerRegistry()
-    register_temporary_handlers(registry)
+    register_projection_handlers(registry)
 
     for event_name in ("auction.started", "bid.placed", "auction.ended"):
         assert registry.get(event_name) is not None
+
+
+def test_registry_dispatches_handlers_in_registration_order() -> None:
+    registry = EventHandlerRegistry()
+    calls: list[str] = []
+
+    async def first(
+        _session: AsyncSession,
+        _event: IntegrationEvent,
+    ) -> None:
+        calls.append("first")
+
+    async def second(
+        _session: AsyncSession,
+        _event: IntegrationEvent,
+    ) -> None:
+        calls.append("second")
+
+    registry.register("bid.placed", first)
+    registry.register("bid.placed", second)
+    asyncio.run(
+        registry.dispatch(
+            cast(AsyncSession, object()),
+            parse(valid_event()),
+        )
+    )
+
+    assert calls == ["first", "second"]

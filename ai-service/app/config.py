@@ -113,6 +113,75 @@ class Settings(BaseSettings):
         default=DEFAULT_EVENT_SCHEMA_DIR,
         validation_alias="AI_EVENT_SCHEMA_DIR",
     )
+    auction_service_url: str = Field(
+        default="http://auction-service:3003",
+        validation_alias="AUCTION_SERVICE_URL",
+    )
+    product_service_url: str = Field(
+        default="http://product-service:3002",
+        validation_alias="PRODUCT_SERVICE_URL",
+    )
+    ai_auction_page_size: int = Field(
+        default=100,
+        ge=1,
+        le=100,
+        validation_alias="AI_AUCTION_PAGE_SIZE",
+    )
+    ai_source_timeout_seconds: float = Field(
+        default=3,
+        ge=0.1,
+        validation_alias="AI_SOURCE_TIMEOUT_SECONDS",
+    )
+    ai_source_retry_count: int = Field(
+        default=2,
+        ge=0,
+        le=10,
+        validation_alias="AI_SOURCE_RETRY_COUNT",
+    )
+    ai_source_retry_backoff_seconds: float = Field(
+        default=1,
+        ge=0,
+        validation_alias="AI_SOURCE_RETRY_BACKOFF_SECONDS",
+    )
+    ai_category_cache_ttl_seconds: float = Field(
+        default=60,
+        ge=1,
+        validation_alias="AI_CATEGORY_CACHE_TTL_SECONDS",
+    )
+    ai_bootstrap_enabled: bool = Field(
+        default=True,
+        validation_alias="AI_BOOTSTRAP_ENABLED",
+    )
+    ai_bootstrap_interval_seconds: float = Field(
+        default=300,
+        ge=1,
+        validation_alias="AI_BOOTSTRAP_INTERVAL_SECONDS",
+    )
+    ai_bootstrap_retry_backoff_seconds: float = Field(
+        default=5,
+        ge=1,
+        validation_alias="AI_BOOTSTRAP_RETRY_BACKOFF_SECONDS",
+    )
+    ai_enrichment_enabled: bool = Field(
+        default=True,
+        validation_alias="AI_ENRICHMENT_ENABLED",
+    )
+    ai_enrichment_interval_seconds: float = Field(
+        default=30,
+        ge=1,
+        validation_alias="AI_ENRICHMENT_INTERVAL_SECONDS",
+    )
+    ai_enrichment_retry_backoff_seconds: float = Field(
+        default=5,
+        ge=1,
+        validation_alias="AI_ENRICHMENT_RETRY_BACKOFF_SECONDS",
+    )
+    ai_enrichment_max_per_cycle: int = Field(
+        default=20,
+        ge=1,
+        le=1000,
+        validation_alias="AI_ENRICHMENT_MAX_PER_CYCLE",
+    )
 
     @field_validator("ai_database_url")
     @classmethod
@@ -175,6 +244,20 @@ _ENV_NAMES = {
     "ai_consumer_retry_count": "AI_CONSUMER_RETRY_COUNT",
     "ai_consumer_retry_ttl_ms": "AI_CONSUMER_RETRY_TTL_MS",
     "ai_event_schema_dir": "AI_EVENT_SCHEMA_DIR",
+    "auction_service_url": "AUCTION_SERVICE_URL",
+    "product_service_url": "PRODUCT_SERVICE_URL",
+    "ai_auction_page_size": "AI_AUCTION_PAGE_SIZE",
+    "ai_source_timeout_seconds": "AI_SOURCE_TIMEOUT_SECONDS",
+    "ai_source_retry_count": "AI_SOURCE_RETRY_COUNT",
+    "ai_source_retry_backoff_seconds": "AI_SOURCE_RETRY_BACKOFF_SECONDS",
+    "ai_category_cache_ttl_seconds": "AI_CATEGORY_CACHE_TTL_SECONDS",
+    "ai_bootstrap_enabled": "AI_BOOTSTRAP_ENABLED",
+    "ai_bootstrap_interval_seconds": "AI_BOOTSTRAP_INTERVAL_SECONDS",
+    "ai_bootstrap_retry_backoff_seconds": "AI_BOOTSTRAP_RETRY_BACKOFF_SECONDS",
+    "ai_enrichment_enabled": "AI_ENRICHMENT_ENABLED",
+    "ai_enrichment_interval_seconds": "AI_ENRICHMENT_INTERVAL_SECONDS",
+    "ai_enrichment_retry_backoff_seconds": "AI_ENRICHMENT_RETRY_BACKOFF_SECONDS",
+    "ai_enrichment_max_per_cycle": "AI_ENRICHMENT_MAX_PER_CYCLE",
 }
 
 

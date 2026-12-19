@@ -21,12 +21,19 @@ def readiness(request: Request) -> Any:
     if check_readiness(settings, request_id):
         consumer = getattr(request.app.state, "consumer", None)
         broker = consumer.broker_status if consumer is not None else "disabled"
-        status = "ready" if broker in {"ready", "disabled"} else "degraded"
+        maintenance = getattr(request.app.state, "projection_maintenance", None)
+        bootstrap = maintenance.bootstrap_status if maintenance is not None else "disabled"
+        status = (
+            "ready"
+            if broker in {"ready", "disabled"} and bootstrap in {"ready", "disabled"}
+            else "degraded"
+        )
         return {
             "status": status,
             "dependencies": {
                 "database": "ready",
                 "broker": broker,
+                "bootstrap": bootstrap,
             },
         }
     return JSONResponse(

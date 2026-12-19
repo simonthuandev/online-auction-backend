@@ -2,7 +2,8 @@
 
 FastAPI service for the AI platform. P02 provides liveness/readiness, shared
 access-token verification, and the Alembic migration runner. P03 adds the
-RabbitMQ consumer inbox; projections, fraud scoring, recommendations, outbox,
+RabbitMQ consumer inbox. P04 adds the auction/bid read projection, REST
+bootstrap, and category enrichment; fraud scoring, recommendations, outbox,
 and ML models remain separate tasks.
 
 ## Requirements and local setup
@@ -58,6 +59,20 @@ or private key belongs in this repository.
 | `AI_CONSUMER_RETRY_COUNT` | No | `3` retries after the original delivery |
 | `AI_CONSUMER_RETRY_TTL_MS` | No | `5000` |
 | `AI_EVENT_SCHEMA_DIR` | No | Repository `contracts/events` directory |
+| `AUCTION_SERVICE_URL` | No | `http://auction-service:3003`; direct Auction service, not KrakenD |
+| `PRODUCT_SERVICE_URL` | No | `http://product-service:3002`; direct Product service, not KrakenD |
+| `AI_AUCTION_PAGE_SIZE` | No | `100`; Auction contract maximum |
+| `AI_SOURCE_TIMEOUT_SECONDS` | No | `3`; per HTTP request timeout |
+| `AI_SOURCE_RETRY_COUNT` | No | `2`; retries after the first request |
+| `AI_SOURCE_RETRY_BACKOFF_SECONDS` | No | `1`; exponential retry backoff base |
+| `AI_CATEGORY_CACHE_TTL_SECONDS` | No | `60`; product category cache TTL |
+| `AI_BOOTSTRAP_ENABLED` | No | `true`; run Auction REST bootstrap |
+| `AI_BOOTSTRAP_INTERVAL_SECONDS` | No | `300`; normal bootstrap interval |
+| `AI_BOOTSTRAP_RETRY_BACKOFF_SECONDS` | No | `5`; retry interval after bootstrap failure |
+| `AI_ENRICHMENT_ENABLED` | No | `true`; run category enrichment |
+| `AI_ENRICHMENT_INTERVAL_SECONDS` | No | `30`; category scan interval |
+| `AI_ENRICHMENT_RETRY_BACKOFF_SECONDS` | No | `5`; retry interval after worker failure |
+| `AI_ENRICHMENT_MAX_PER_CYCLE` | No | `20`; maximum rows enriched per cycle |
 
 ## Run
 
@@ -77,7 +92,7 @@ Endpoints:
 | Route | Behavior |
 | --- | --- |
 | `GET /healthz` | Fast liveness response; does not access the database. |
-| `GET /readyz` | Requires a reachable `ai_db` and all Alembic revisions applied; otherwise returns 503. If the database is ready but RabbitMQ is unavailable, returns 200 with `status: degraded` and dependency details. |
+| `GET /readyz` | Requires a reachable `ai_db` and all Alembic revisions applied; otherwise returns 503. If the database is ready but RabbitMQ/bootstrap is unavailable, returns 200 with `status: degraded` and dependency details. |
 
 Both routes are public. A not-ready response uses the platform envelope:
 `{ "code", "message", "requestId", "details"? }`. Valid `X-Request-Id` values are
@@ -151,10 +166,86 @@ The handler signature is `handler(session, event) -> Optional[callback]`.
 The callback is run after commit and may be synchronous or asynchronous.
 Handlers that are not registered are permanent errors and go to the DLQ.
 
-P03 registers temporary log-only handlers for `auction.started`, `bid.placed`,
-and `auction.ended`. They do not build projections or fraud/recommendation
-state. P04 will bootstrap existing auction state through the Auction REST API;
-the consumer log-only phase must not be mistaken for a projection.
+P04 registers projection handlers for `auction.started`, `bid.placed`, and
+`auction.ended`. The registry keeps handlers in registration order. Projection
+runs first, so F15/F17 can append fraud handlers later in the same transaction.
+The dispatch callback combines callbacks from all handlers and runs them after
+commit.
+
+### P04 projection flow
+
+The migration creates `AuctionProjection` and `BidProjection` in `ai_db`.
+`AuctionProjection` stores the fields used by fraud/recommendation:
+`auctionId`, `productId`, nullable `sellerId/categoryId`, status, start/end
+time, starting/current/bid-increment price, currency, leading/winner/final
+price, actual `endedAt`, aggregate version, and enrichment metadata.
+`BidProjection` stores `bidId`, auction/bidder ID, amount, bid time and
+aggregate version.
+
+The event schemas are authoritative:
+
+- `auction.started`: `auctionId`, `productId`, `sellerId`, `startTime`,
+  `endTime`. P04 maps it to status `ACTIVE`.
+- `bid.placed`: `auctionId`, `productId`, `newBidderId`, `currentPrice`,
+  `bidTime`. The event has no `bidId`, so P04 uses `eventId` as `bidId`.
+- `auction.ended`: `auctionId`, `productId`, `sellerId`, `winnerId`,
+  `finalPrice`, `endedAt`. A null winner/final price is valid.
+
+Every handler uses the supplied async session and performs no HTTP call.
+`aggregateVersion` is the projection guard. A version less than or equal to
+`lastAggregateVersion` is ignored and is not an error or DLQ. The bid primary
+key is `bidId`; a partial unique index on `(auctionId, aggregateVersion)` also
+rejects two event bids at the same aggregate version. REST bid rows use
+`aggregateVersion=0`, so they do not participate in that partial index.
+
+Out-of-order events are safe. A `bid.placed` or `auction.ended` that arrives
+before `auction.started` creates a minimal row from fields present in the
+event, with `needsEnrichment=true`. A late `auction.started` cannot move an
+`ENDED` row back to `ACTIVE`. Invalid UUIDs raise `PermanentMessageError`,
+which goes to the DLQ. Database errors are raised so the transaction rolls back
+both `ProcessedEvent` and projection writes.
+
+### Auction REST bootstrap
+
+At startup P04 starts a background bootstrap task. It calls the direct Auction
+service routes (`GET /auctions` and `GET /auctions/{id}/bids`) using the
+contract query parameters:
+
+- `PENDING`: `status=PENDING&sort=starting_soon`
+- `ACTIVE`: `status=ACTIVE&sort=ending_soon`
+- pagination: `page`, `pageSize`, with the configured maximum 100
+
+Both status lists are traversed to the contract `total`. The route history
+exists and is public, so bootstrap loads it for every open auction. REST bid
+rows are idempotent by the REST bid `id`; event bid rows use event ID.
+
+REST snapshots only overwrite a row when `version >= lastAggregateVersion`.
+An older snapshot is ignored. Re-running bootstrap is idempotent. Bootstrap
+failure is logged, retried with backoff, and exposed by `/readyz` as
+`bootstrap: degraded` without blocking HTTP or the consumer.
+
+The maintenance object can be invoked manually through
+`application.state.projection_maintenance.run_bootstrap_once()`; the same
+object also schedules the enrichment scan.
+
+### Category enrichment
+
+An event/REST snapshot with `categoryId=null` leaves `needsEnrichment=true`.
+The background worker scans these rows outside the consumer transaction,
+calls direct `GET /products/{productId}` on the Product service, and writes
+`categoryId` plus `enrichedAt` in a separate transaction. The Product contract
+is public, so P04 sends no internal key or user JWT. It reads `categoryId`,
+falling back to `category.id` when present.
+
+The worker uses a small per-product TTL cache and a per-cycle row limit.
+Product `404`, timeout, and other REST failures are logged and retried later;
+they do not make event handling fail or enter the DLQ. The projection remains
+usable with `categoryId=null`.
+
+The current event contracts do not contain `categoryId`, and there is no
+cancelled-auction event. P04 therefore cannot infer category from events and
+does not create cancellation projection state from a missing event. These
+limits remain for F15/F17/R13/P08.
 
 ### Run with local RabbitMQ
 
@@ -206,7 +297,8 @@ migrations roll back their changes.
 
 Add a migration under `app/migrations/versions/` with the next ordered
 revision. Keep SQL owned by this service and use only `ai_db`. P03 adds
-`0002_processed_event`, which creates `ProcessedEvent`.
+`0002_processed_event`, which creates `ProcessedEvent`; P04 adds
+`0003_projection_tables`, which creates the projection tables and constraints.
 
 ## JWT and error handling
 
@@ -237,13 +329,20 @@ mypy app
 
 Unit tests use temporary keys and SQLite files and need no Docker. P03 unit
 tests cover envelope/schema validation, malformed JSON, retry decisions,
-registry dispatch, and configuration.
+registry dispatch, and configuration. P04 unit tests cover UUID/version
+guards, event mapping, REST pagination, version protection, and mocked HTTP
+success/404/timeout/retry behavior.
 
 The integration tests in `tests/test_messaging_integration.py` are skipped
 unless both `AI_TEST_DATABASE_URL` and `RABBITMQ_URL` are set. They use a
 per-test queue name and `runId`, do not reset volumes, and clean only their own
 rows/queues. They cover duplicate delivery, handler rollback to DLQ, and
 malformed JSON.
+
+P04 integration tests in `tests/test_projections_integration.py` are skipped
+unless `AI_TEST_DATABASE_URL` is set. They use unique UUIDs and clean only
+their own rows; they cover event dedupe/out-of-order/late-start behavior,
+handler rollback, category enrichment, and repeated bootstrap.
 
 Run just that opt-in test with `python -m pytest -m integration` after setting
 `AI_TEST_DATABASE_URL` to the dedicated `ai_db` URL and `RABBITMQ_URL` to the

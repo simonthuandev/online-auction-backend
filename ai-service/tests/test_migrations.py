@@ -28,8 +28,10 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
     try:
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0003_product_vector",)]
+        assert rows == [("0004_projection_tables",)]
         assert inspect(engine).get_table_names() == [
+            "AuctionProjection",
+            "BidProjection",
             "ProcessedEvent",
             "ProductVector",
             "alembic_version",
@@ -39,6 +41,15 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
         }
         assert set(columns) == {"consumerName", "eventId", "processedAt"}
         assert columns["processedAt"]["nullable"] is False
+        auction_columns = {
+            column["name"]: column for column in inspect(engine).get_columns("AuctionProjection")
+        }
+        assert "lastAggregateVersion" in auction_columns
+        assert "needsEnrichment" in auction_columns
+        bid_columns = {
+            column["name"]: column for column in inspect(engine).get_columns("BidProjection")
+        }
+        assert {"bidId", "auctionId", "bidderId", "amount"} <= set(bid_columns)
     finally:
         engine.dispose()
 
@@ -46,11 +57,11 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
 def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) -> None:
     migrations_path = tmp_path / "migrations"
     config_path = _copy_migrations(tmp_path)
-    failing = migrations_path / "versions" / "0004_failing.py"
+    failing = migrations_path / "versions" / "0005_failing.py"
     failing.write_text(
         "from alembic import op\n"
-        "revision = '0004_failing'\n"
-        "down_revision = '0003_product_vector'\n"
+        "revision = '0005_failing'\n"
+        "down_revision = '0004_projection_tables'\n"
         "branch_labels = None\n"
         "depends_on = None\n"
         "def upgrade():\n"
@@ -76,6 +87,6 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
         assert "rollback_probe" not in inspector.get_table_names()
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0003_product_vector",)]
+        assert rows == [("0004_projection_tables",)]
     finally:
         engine.dispose()
