@@ -30,6 +30,7 @@ def test_readyz_returns_ready_when_database_and_migrations_are_ready(
         "dependencies": {
             "database": "ready",
             "broker": "disabled",
+            "bootstrap": "disabled",
         },
     }
 
@@ -48,6 +49,7 @@ def test_readyz_reports_broker_degraded_without_failing_database(
     assert response.json()["dependencies"] == {
         "database": "ready",
         "broker": "degraded",
+        "bootstrap": "disabled",
     }
 
 

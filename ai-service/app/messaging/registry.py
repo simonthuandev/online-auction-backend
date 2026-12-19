@@ -1,3 +1,4 @@
+import inspect
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
@@ -18,23 +19,45 @@ class HandlerRegistry(Protocol):
 
     def get(self, event_name: str) -> EventHandler | None: ...
 
+    def get_all(self, event_name: str) -> list[EventHandler]: ...
+
 
 class EventHandlerRegistry:
     def __init__(self) -> None:
-        self._handlers: dict[str, EventHandler] = {}
+        self._handlers: dict[str, list[EventHandler]] = {}
 
     def register(self, event_name: str, handler: EventHandler) -> None:
-        self._handlers[event_name] = handler
+        self._handlers.setdefault(event_name, []).append(handler)
 
     def get(self, event_name: str) -> EventHandler | None:
-        return self._handlers.get(event_name)
+        handlers = self.get_all(event_name)
+        return handlers[0] if handlers else None
+
+    def get_all(self, event_name: str) -> list[EventHandler]:
+        return list(self._handlers.get(event_name, []))
 
     async def dispatch(
         self,
         session: AsyncSession,
         event: IntegrationEvent,
     ) -> Callback | None:
-        handler = self.get(event.event_name)
-        if handler is None:
+        handlers = self.get_all(event.event_name)
+        if not handlers:
             raise PermanentMessageError("FEATURE_NOT_IMPLEMENTED")
-        return await handler(session, event)
+
+        callbacks: list[Callback] = []
+        for handler in handlers:
+            callback = await handler(session, event)
+            if callback is not None:
+                callbacks.append(callback)
+
+        if not callbacks:
+            return None
+
+        async def combined_callback() -> None:
+            for callback in callbacks:
+                result = callback()
+                if inspect.isawaitable(result):
+                    await result
+
+        return combined_callback

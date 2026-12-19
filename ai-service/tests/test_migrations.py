@@ -18,7 +18,7 @@ def _copy_migrations(destination: Path) -> Path:
     return config_path
 
 
-def test_upgrade_is_idempotent_and_records_processed_event(tmp_path: Path) -> None:
+def test_upgrade_is_idempotent_and_records_projection_tables(tmp_path: Path) -> None:
     database_path = tmp_path / "ai_db.sqlite"
     database_url = f"sqlite:///{database_path.as_posix()}"
     upgrade(database_url)
@@ -28,8 +28,10 @@ def test_upgrade_is_idempotent_and_records_processed_event(tmp_path: Path) -> No
     try:
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0002_processed_event",)]
+        assert rows == [("0003_projection_tables",)]
         assert inspect(engine).get_table_names() == [
+            "AuctionProjection",
+            "BidProjection",
             "ProcessedEvent",
             "alembic_version",
         ]
@@ -38,6 +40,15 @@ def test_upgrade_is_idempotent_and_records_processed_event(tmp_path: Path) -> No
         }
         assert set(columns) == {"consumerName", "eventId", "processedAt"}
         assert columns["processedAt"]["nullable"] is False
+        auction_columns = {
+            column["name"]: column for column in inspect(engine).get_columns("AuctionProjection")
+        }
+        assert "lastAggregateVersion" in auction_columns
+        assert "needsEnrichment" in auction_columns
+        bid_columns = {
+            column["name"]: column for column in inspect(engine).get_columns("BidProjection")
+        }
+        assert {"bidId", "auctionId", "bidderId", "amount"} <= set(bid_columns)
     finally:
         engine.dispose()
 
@@ -49,7 +60,7 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
     failing.write_text(
         "from alembic import op\n"
         "revision = '0003_failing'\n"
-        "down_revision = '0002_processed_event'\n"
+        "down_revision = '0003_projection_tables'\n"
         "branch_labels = None\n"
         "depends_on = None\n"
         "def upgrade():\n"
@@ -75,6 +86,6 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
         assert "rollback_probe" not in inspector.get_table_names()
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0002_processed_event",)]
+        assert rows == [("0003_projection_tables",)]
     finally:
         engine.dispose()
