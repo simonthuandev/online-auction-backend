@@ -427,6 +427,40 @@ selects eligible candidates. R14–R16 handle eligibility, fallback, and HTTP
 integration. Use an empty, dedicated `AI_TEST_DATABASE_URL` to run the opt-in
 PostgreSQL snapshot test.
 
+## Fraud baseline training E1 (F13)
+
+F13 trains the baseline Logistic Regression model (`E1`) on
+`data/uci_shill_bidding.csv` using 5-fold `GroupKFold` grouped by `Auction_ID`
+so no auction appears in both training and validation splits. The 3 ID columns
+(`Record_ID`, `Auction_ID`, `Bidder_ID`) and `Class` are excluded from the
+9-feature matrix `X`. Fold-local `SimpleImputer(strategy="median")` +
+`StandardScaler()` + `LogisticRegression(class_weight="balanced")` prevents
+preprocessing leakage across folds.
+
+Run from `ai-service/` (Python 3.13):
+
+```powershell
+python -m app.fraud.train `
+  --input ../data/uci_shill_bidding.csv `
+  --output-metrics ../results/fraud_e1.csv `
+  --output-predictions ../results/fraud_e1_predictions.csv `
+  --output-config ../results/fraud_e1_config.json `
+  --seed 42 --n-splits 5
+python -m pytest tests/test_fraud_train.py
+```
+
+Outputs:
+
+- `results/fraud_e1.csv`: per-fold (`fold_1`..`fold_5`), `oof_overall`,
+  `fold_mean`, and `fold_std` metrics (`pr_auc`, `roc_auc`, `precision`,
+  `recall`, `f1`, confusion counts) with `dataset_sha256` and `git_commit`.
+- `results/fraud_e1_predictions.csv`: out-of-fold probability and binary
+  predictions for all 6,321 rows.
+- `results/fraud_e1_config.json`: E1 hyperparameters, `split_fingerprint_sha256`
+  (reused by F16 to guarantee identical folds), and explicit runtime
+  compatibility metadata (`compatible_for_direct_runtime_inference: false` due to
+  unit/scale differences documented in `RUNTIME_UCI_COMPATIBILITY`).
+
 ## Package layout and integration points
 
 ```text
@@ -440,7 +474,7 @@ app/
   migrations/             Alembic environment and ordered SQL revisions
   messaging/              RabbitMQ consumer, topology, validator, inbox, registry
   projections/            Reserved for P04
-  fraud/                  Reserved for F12/F15/F17/F18
+  fraud/                  UCI EDA, shared 9-feature extractor, E1 LR trainer (F11-F13); runtime scoring in F15/F17/F18
   recommend/              Product vectors, content ranking, and future recommendation work
   simulate/               Reserved for R11/F14
   demo/                   Reserved for P08

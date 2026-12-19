@@ -1,0 +1,128 @@
+{
+  "experiment_id": "E1",
+  "model": "logistic_regression",
+  "model_version": "e1-lr-uci-v1",
+  "seed": 42,
+  "n_splits": 5,
+  "group_key": "Auction_ID",
+  "split_strategy": "GroupKFold",
+  "split_fingerprint_sha256": "dc5a863b410f4546120f485eaa6b74ecb933fb5b3bab3ae6e47f22ca61695fd7",
+  "feature_names": [
+    "bidder_tendency",
+    "bidding_ratio",
+    "successive_outbidding",
+    "last_bidding",
+    "auction_bids",
+    "auction_starting_price",
+    "early_bidding",
+    "winning_ratio",
+    "auction_duration"
+  ],
+  "excluded_columns": [
+    "Record_ID",
+    "Auction_ID",
+    "Bidder_ID",
+    "Class"
+  ],
+  "preprocessing": {
+    "imputer": "SimpleImputer(strategy='median')",
+    "scaler": "StandardScaler()",
+    "fit_scope": "inside_each_training_fold"
+  },
+  "hyperparameters": {
+    "class_weight": "balanced",
+    "C": 1.0,
+    "solver": "lbfgs",
+    "max_iter": 1000,
+    "random_state": 42,
+    "default_threshold": 0.5
+  },
+  "dataset": {
+    "source_path": "data/uci_shill_bidding.csv",
+    "dataset_sha256": "f76ed5d0223a7f1a36a80bedcccc2beff080e27fd6873cab0ea74253730600db",
+    "row_count": 6321,
+    "unique_auctions": 807,
+    "unique_bidders": 1054,
+    "positive_count": 675,
+    "negative_count": 5646,
+    "positive_rate": 0.106787
+  },
+  "fold_summary": {
+    "pr_auc_mean": 0.949929,
+    "pr_auc_std": 0.023169,
+    "roc_auc_mean": 0.995728,
+    "roc_auc_std": 0.001607,
+    "f1_at_05_mean": 0.914037,
+    "f1_at_05_std": 0.015809,
+    "f1_tuned_mean": 0.918881,
+    "f1_tuned_std": 0.018217
+  },
+  "oof_summary": {
+    "pr_auc": 0.947755,
+    "roc_auc": 0.995712,
+    "default_threshold": 0.5,
+    "precision_at_05": 0.845088,
+    "recall_at_05": 0.994074,
+    "f1_at_05": 0.913547,
+    "tuned_threshold": 0.601587,
+    "precision_tuned": 0.847029,
+    "recall_tuned": 0.992593,
+    "f1_tuned": 0.914052,
+    "threshold_selection_note": "Tuned threshold is reference OOF max-F1 only; final operating threshold selection belongs to E4/T-F03."
+  },
+  "mean_standardized_coefficients": {
+    "bidder_tendency": 0.434417,
+    "bidding_ratio": 0.126936,
+    "successive_outbidding": 3.834309,
+    "last_bidding": 0.326236,
+    "auction_bids": -0.050431,
+    "auction_starting_price": 0.108035,
+    "early_bidding": -0.122017,
+    "winning_ratio": 2.072726,
+    "auction_duration": 0.315746
+  },
+  "mean_intercept": -5.441694,
+  "runtime_compatibility": {
+    "compatible_for_direct_runtime_inference": false,
+    "reason": "E1 baseline is trained on normalized UCI Shill Bidding features; runtime_v1 differs in unit/scale or availability on 5 of 9 features.",
+    "incompatible_features": {
+      "successive_outbidding": {
+        "uci_column": "Successive_Outbidding",
+        "uci_unit": "discrete_{0,0.5,1}",
+        "runtime_unit": "null",
+        "parity_status": "unavailable_in_runtime_v1",
+        "notes": "Runtime v1 always outputs null because Auction rejects consecutive bids from the current leader."
+      },
+      "auction_bids": {
+        "uci_column": "Auction_Bids",
+        "uci_unit": "normalized_ratio_[0,1]",
+        "runtime_unit": "ratio_vs_category_peer_mean",
+        "parity_status": "scale_mismatch",
+        "notes": "Runtime divides prefix total bids by mean historical same-category peer bids at the same elapsed duration ratio; null when baseline is missing or zero."
+      },
+      "auction_starting_price": {
+        "uci_column": "Starting_Price_Average",
+        "uci_unit": "normalized_ratio_[0,1]",
+        "runtime_unit": "integer_vnd",
+        "parity_status": "scale_mismatch",
+        "notes": "UCI stores normalized starting price average in [0, 1], whereas runtime uses positive integer VND."
+      },
+      "early_bidding": {
+        "uci_column": "Early_Bidding",
+        "uci_unit": "progress_ratio_[0,1]",
+        "runtime_unit": "binary_{0,1}",
+        "parity_status": "scale_mismatch",
+        "notes": "UCI stores continuous early progress in [0, 1]; runtime v1 outputs 1.0 if first bid is strictly before 25% of auction duration, else 0.0."
+      },
+      "auction_duration": {
+        "uci_column": "Auction_Duration",
+        "uci_unit": "days",
+        "runtime_unit": "seconds",
+        "parity_status": "scale_mismatch",
+        "notes": "UCI stores duration in days while runtime uses duration in seconds."
+      }
+    }
+  },
+  "generated_at_utc": "2026-12-19T15:03:54.012903+00:00",
+  "git_commit": "b28141ff80ca150045e4f850deeb462c83f521fc"
+}
