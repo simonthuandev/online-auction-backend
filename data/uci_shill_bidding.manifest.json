@@ -1,0 +1,96 @@
+{
+  "dataset_name": "Shill Bidding Dataset",
+  "uci_dataset_id": 562,
+  "source_url": "https://archive.ics.uci.edu/dataset/562/shill+bidding+dataset",
+  "archive_url": "https://archive.ics.uci.edu/static/public/562/shill+bidding+dataset.zip",
+  "license": "CC BY 4.0",
+  "file_path": "data/uci_shill_bidding.csv",
+  "sha256": "f76ed5d0223a7f1a36a80bedcccc2beff080e27fd6873cab0ea74253730600db",
+  "size_bytes": 550270,
+  "row_count": 6321,
+  "column_count": 13,
+  "columns": [
+    "Record_ID",
+    "Auction_ID",
+    "Bidder_ID",
+    "Bidder_Tendency",
+    "Bidding_Ratio",
+    "Successive_Outbidding",
+    "Last_Bidding",
+    "Auction_Bids",
+    "Starting_Price_Average",
+    "Early_Bidding",
+    "Winning_Ratio",
+    "Auction_Duration",
+    "Class"
+  ],
+  "id_columns": [
+    "Record_ID",
+    "Auction_ID",
+    "Bidder_ID"
+  ],
+  "feature_columns": [
+    "Bidder_Tendency",
+    "Bidding_Ratio",
+    "Successive_Outbidding",
+    "Last_Bidding",
+    "Auction_Bids",
+    "Starting_Price_Average",
+    "Early_Bidding",
+    "Winning_Ratio",
+    "Auction_Duration"
+  ],
+  "label_column": "Class",
+  "group_key": "Auction_ID",
+  "class_distribution": {
+    "class_0": 5646,
+    "class_1": 675,
+    "positive_rate": 0.106787,
+    "imbalance_ratio": 8.364444
+  },
+  "auction_group_summary": {
+    "unique_auctions": 807,
+    "unique_bidders": 1054,
+    "rows_per_auction_min": 1,
+    "rows_per_auction_median": 7.0,
+    "rows_per_auction_mean": 7.8327,
+    "rows_per_auction_max": 26,
+    "auctions_with_shill": 478,
+    "auctions_without_shill": 329,
+    "shill_auction_rate": 0.592317,
+    "bidders_across_multiple_auctions": 778,
+    "group_kfold_5_feasible": true
+  },
+  "duplicate_summary": {
+    "duplicate_record_ids": 0,
+    "duplicate_auction_bidder_pairs": 0
+  },
+  "missing_summary": {
+    "Record_ID": 0,
+    "Auction_ID": 0,
+    "Bidder_ID": 0,
+    "Bidder_Tendency": 0,
+    "Bidding_Ratio": 0,
+    "Successive_Outbidding": 0,
+    "Last_Bidding": 0,
+    "Auction_Bids": 0,
+    "Starting_Price_Average": 0,
+    "Early_Bidding": 0,
+    "Winning_Ratio": 0,
+    "Auction_Duration": 0,
+    "Class": 0
+  },
+  "runtime_parity_notes": {
+    "Bidder_Tendency": "Normalized ratio [0,1]; runtime maps to bidder_tendency.",
+    "Bidding_Ratio": "Normalized ratio [0,1]; runtime maps to bidding_ratio.",
+    "Successive_Outbidding": "UCI discrete {0, 0.5, 1}; runtime v1 sets successive_outbidding=null because Auction rejects consecutive bids by the current leader.",
+    "Last_Bidding": "Normalized auction progress [0,1]; runtime maps to last_bidding.",
+    "Auction_Bids": "UCI stores normalized auction bid tendency; runtime computes prefix bid count divided by mean historical same-category peer bids at the same elapsed ratio.",
+    "Starting_Price_Average": "Scale mismatch: UCI stores normalized [0,1] value while runtime auction_starting_price uses positive integer VND.",
+    "Early_Bidding": "UCI stores normalized early progress [0,1]; runtime early_bidding is binary 1 if first bid < 25% of duration else 0.",
+    "Winning_Ratio": "Normalized ratio [0,1]; runtime maps to winning_ratio.",
+    "Auction_Duration": "Unit mismatch: UCI stores duration in days while runtime auction_duration uses seconds."
+  },
+  "generated_at_utc": "2026-12-19T05:02:29.151959+00:00",
+  "git_commit": "d95a2e69635c341db098406f447f602fe0048c28"
+}
