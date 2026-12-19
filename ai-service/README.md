@@ -461,6 +461,36 @@ Outputs:
   compatibility metadata (`compatible_for_direct_runtime_inference: false` due to
   unit/scale differences documented in `RUNTIME_UCI_COMPATIBILITY`).
 
+## Fraud simulator (F14)
+
+F14 generates reproducible synthetic auctions, bids, ground-truth shill labels,
+and provenance metadata for offline fraud testing (`T-F02` / `T-F04` / E5). Every
+simulated bid obeys backend Auction invariants (UUIDv5 identifiers, UTC `Z`
+timestamps, positive integer VND strings, no self-bidding by sellers, no
+consecutive bids by the current leader, strictly increasing prices).
+
+Run from `ai-service/` (Python 3.13) into an empty output directory:
+
+```powershell
+python -m app.simulate.fraud --seed 42 --history-days 14 --eval-days 7 --output-dir "$env:TEMP/auction-f14-demo"
+python -m pytest tests/test_fraud_simulator.py
+```
+
+The evaluation split covers four behavioral scenarios alongside normal buyers:
+
+- `solo_shill` (`isShill=1`): concentrated on one seller, bids early and often,
+  does not win.
+- `colluding_pair` (`isShill=1`): paired accounts sharing a `collusionGroupId`
+  that alternate bids to evade the consecutive-leader restriction.
+- `adaptive_shill` (`isShill=1`): spreads bids across general sellers and wins
+  occasional low-price auctions to evade static thresholds.
+- `suspicious_legit` (`isShill=0`): loyal collector concentrated on one seller
+  who bids aggressively but genuinely wins auctions (hard negative).
+
+Outputs (`auctions.csv`, `bids.csv`, `labels.csv`, `manifest.json`) mark
+`synthetic: true` and `dataOrigin: "f14_fraud_simulator"` so simulated fixtures
+remain strictly separated from the real UCI dataset.
+
 ## Package layout and integration points
 
 ```text
@@ -476,7 +506,7 @@ app/
   projections/            Reserved for P04
   fraud/                  UCI EDA, shared 9-feature extractor, E1 LR trainer (F11-F13); runtime scoring in F15/F17/F18
   recommend/              Product vectors, content ranking, and future recommendation work
-  simulate/               Reserved for R11/F14
+  simulate/               Reproducible recommendation (R11) and fraud (F14) simulators
   demo/                   Reserved for P08
   models/                 Reserved for service-owned models
 tests/                    Unit tests and opt-in database integration tests
