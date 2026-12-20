@@ -7,6 +7,27 @@ bootstrap, and category enrichment. P05 adds the transactional outbox relay,
 R12/R13 add recommendation vectors and interactions, and F15 adds realtime
 fraud scoring.
 
+R14 provides `app.recommend.rank.rank_from_db(session, user_id, auction_client,
+now=..., weights=..., limit=...)` for an authenticated user's UUID. It ranks
+eligible Auction projections with content (TF-IDF vectors and interaction
+history), user-based collaborative filtering, recent popularity, urgency, and
+price fit. Component scores and the final score are in [0, 1]. Default weights
+are 0.35/0.25/0.15/0.15/0.10 respectively; these are initial configuration,
+not measured optimal values. `Weights` accepts other nonnegative values that
+sum to one for validation experiments. R14 returns internal `RankedAuction`
+objects; R15 adds cold-start/fallback/cache and R16 exposes HTTP.
+
+Candidates are `ACTIVE` with `endTime > now` or `PENDING` starting within the
+next 24 hours. The scorer rejects the user's own auctions and known bids.
+Because a partial local bid projection cannot prove that a user has never bid,
+`rank_from_db` checks Auction REST bid pages in batches of up to eight concurrent
+requests and discards candidates when pagination or bidder identities cannot be
+verified. Category and price preferences are recalculated from R13 interactions
+and the latest projection metadata at the ranking time without changing stored
+profiles. API latency must still be measured at the R16 performance gate.
+Offline validation must pass time-cutoff snapshots for
+candidates, vectors and signals, and reserve the test split for final reporting.
+
 R13 collects authenticated `view` and `watch` events through `POST /api/events`.
 Send `{auctionId,type,occurredAt}` with a USER access token and an
 `Idempotency-Key` header (1–128 characters). The response is
