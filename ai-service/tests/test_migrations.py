@@ -28,10 +28,11 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
     try:
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0005_interactions",)]
+        assert rows == [("0006_fraud_score",)]
         assert inspect(engine).get_table_names() == [
             "AuctionProjection",
             "BidProjection",
+            "FraudScore",
             "Interaction",
             "InteractionRequest",
             "ProcessedEvent",
@@ -53,6 +54,32 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
             column["name"]: column for column in inspect(engine).get_columns("BidProjection")
         }
         assert {"bidId", "auctionId", "bidderId", "amount"} <= set(bid_columns)
+        fraud_columns = {
+            column["name"]: column for column in inspect(engine).get_columns("FraudScore")
+        }
+        assert {
+            "id",
+            "sourceEventId",
+            "auctionId",
+            "bidderId",
+            "stage",
+            "score",
+            "flagged",
+            "reasons",
+            "features",
+            "modelVersion",
+            "scoredAt",
+            "createdAt",
+        } == set(fraud_columns)
+        fraud_uniques = inspect(engine).get_unique_constraints("FraudScore")
+        assert any(
+            set(uc["column_names"]) == {"sourceEventId", "bidderId", "stage"}
+            for uc in fraud_uniques
+        )
+        fraud_indexes = {idx["name"]: idx for idx in inspect(engine).get_indexes("FraudScore")}
+        assert "FraudScore_realtime_event_uq" in fraud_indexes
+        assert fraud_indexes["FraudScore_realtime_event_uq"]["unique"]
+        assert fraud_indexes["FraudScore_realtime_event_uq"]["column_names"] == ["sourceEventId"]
     finally:
         engine.dispose()
 
@@ -60,11 +87,11 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
 def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) -> None:
     migrations_path = tmp_path / "migrations"
     config_path = _copy_migrations(tmp_path)
-    failing = migrations_path / "versions" / "0006_failing.py"
+    failing = migrations_path / "versions" / "0007_failing.py"
     failing.write_text(
         "from alembic import op\n"
-        "revision = '0006_failing'\n"
-        "down_revision = '0005_interactions'\n"
+        "revision = '0007_failing'\n"
+        "down_revision = '0006_fraud_score'\n"
         "branch_labels = None\n"
         "depends_on = None\n"
         "def upgrade():\n"
@@ -90,6 +117,6 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
         assert "rollback_probe" not in inspector.get_table_names()
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [("0005_interactions",)]
+        assert rows == [("0006_fraud_score",)]
     finally:
         engine.dispose()
