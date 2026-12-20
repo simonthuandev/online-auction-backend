@@ -7,16 +7,19 @@ export const services = [
   'payment',
   'notification',
 ];
+export const gatewayServices = [...services, 'ai'];
 export const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
 export const documents = () =>
   services.map((s) => readJson(`contracts/openapi/${s}.json`));
+export const gatewayDocuments = () =>
+  gatewayServices.map((s) => readJson(`contracts/openapi/${s}.json`));
 export const eventSchemas = () =>
   readdirSync('contracts/events')
     .filter((n) => n.endsWith('.json'))
     .sort()
     .map((n) => readJson(`contracts/events/${n}`));
 export function gateway(mode = 'docker', settings = process.env) {
-  const endpoints = documents().flatMap((doc) =>
+  const endpoints = gatewayDocuments().flatMap((doc) =>
     Object.entries(doc.paths).flatMap(([path, ops]) =>
       Object.entries(ops)
         .filter(([, op]) => op['x-auth'] !== 'internal')
