@@ -1,0 +1,71 @@
+{
+  "modelVersion": "rf-3e24ffb-f23a8d4e33c2",
+  "experiment": "E2",
+  "model": "random_forest",
+  "artifact_path": "models/rf-3e24ffb-f23a8d4e33c2.joblib",
+  "feature_names": [
+    "bidder_tendency",
+    "bidding_ratio",
+    "successive_outbidding",
+    "last_bidding",
+    "auction_bids",
+    "auction_starting_price",
+    "early_bidding",
+    "winning_ratio",
+    "auction_duration"
+  ],
+  "feature_dtypes": [
+    "float64",
+    "float64",
+    "float64",
+    "float64",
+    "float64",
+    "float64",
+    "float64",
+    "float64",
+    "float64"
+  ],
+  "missing_value_handling": "SimpleImputer(strategy='median')",
+  "threshold": 0.58,
+  "threshold_selection": "oof_max_f1",
+  "seed": 42,
+  "commit": "3e24ffb",
+  "config_hash": "f23a8d4e33c2",
+  "data_manifest_hash": "f76ed5d0223a7f1a36a80bedcccc2beff080e27fd6873cab0ea74253730600db",
+  "library_versions": {
+    "python": "3.13.6",
+    "numpy": "2.2.4",
+    "scikit_learn": "1.6.1",
+    "lightgbm": "4.6.0",
+    "joblib": "1.4.2",
+    "shap": "0.48.0"
+  },
+  "metrics": {
+    "pr_auc": 0.996924,
+    "roc_auc": 0.999517,
+    "threshold": 0.58,
+    "precision": 0.993985,
+    "recall": 0.979259,
+    "f1": 0.986567,
+    "recall_at_reference_precision": 0.98963
+  },
+  "runtime_simulated_metrics": {
+    "successive_outbidding": "set_to_null_then_median_imputed",
+    "threshold": 0.58,
+    "pr_auc": 0.50726,
+    "roc_auc": 0.862511,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "recall_at_reference_precision": 0.0
+  },
+  "runtime_compatible": false,
+  "runtime_compatible_reason": "E1 baseline is trained on normalized UCI Shill Bidding features; runtime_v1 differs in unit/scale or availability on 5 of 9 features.",
+  "shap_compatible": true,
+  "clean_process_reload": true,
+  "inference_latency_ms": {
+    "median_ms": 12.775849999999998,
+    "p95_ms": 15.4606
+  },
+  "artifact_size_bytes": 1019489
+}

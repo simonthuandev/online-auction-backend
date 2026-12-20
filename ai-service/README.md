@@ -547,6 +547,63 @@ Outputs:
   compatibility metadata (`compatible_for_direct_runtime_inference: false` due to
   unit/scale differences documented in `RUNTIME_UCI_COMPATIBILITY`).
 
+## Fraud tree training E2/E3 (F16)
+
+F16 trains Random Forest (`E2`) and LightGBM (`E3`) with the exact saved E1
+fold assignments from `results/fraud_e1_predictions.csv`. The command verifies
+the E1 `split_fingerprint_sha256`, row order, group leakage, and 5-fold coverage
+before training. The 9 canonical features, median imputation, and fold-local
+standardization are shared with E1. The operating threshold is selected once
+from all out-of-fold probabilities by maximum F1.
+
+Run from `ai-service/`:
+
+```powershell
+python -m app.fraud.train e2 `
+  --data ../data/uci_shill_bidding.csv `
+  --out ../results `
+  --models models `
+  --e1-config ../results/fraud_e1_config.json `
+  --e1-predictions ../results/fraud_e1_predictions.csv `
+  --e1-metrics ../results/fraud_e1.csv `
+  --comparison ../results/fraud_e1_e2_e3_comparison.csv `
+  --seed 42 --n-splits 5
+
+python -m app.fraud.train e3 `
+  --data ../data/uci_shill_bidding.csv `
+  --out ../results `
+  --models models `
+  --e1-config ../results/fraud_e1_config.json `
+  --e1-predictions ../results/fraud_e1_predictions.csv `
+  --e1-metrics ../results/fraud_e1.csv `
+  --comparison ../results/fraud_e1_e2_e3_comparison.csv `
+  --seed 42 --n-splits 5
+```
+
+Outputs:
+
+- `results/fraud_e2.csv` / `results/fraud_e3.csv`: per-fold, OOF overall,
+  fold mean, and fold standard deviation with seed, commit, config/data hashes,
+  library versions, training time, and recall at precision 0.90.
+- `results/fraud_e2_predictions.csv` /
+  `results/fraud_e3_predictions.csv`: saved OOF probabilities and labels.
+- `results/fraud_e2_config.json` / `results/fraud_e3_config.json`: exact
+  hyperparameters, threshold-selection rule, split fingerprint, OOF/runtime-
+  simulated metrics, and runtime compatibility metadata.
+- `results/fraud_e1_e2_e3_comparison.csv`: E1/E2/E3 OOF comparison.
+- `ai-service/models/<modelVersion>.joblib`: full-data artifact.
+- `ai-service/models/<modelVersion>.metadata.json`: feature order, null handling,
+  threshold, versions, metrics, clean-process reload, SHAP, latency, and flags.
+- `ai-service/models/<modelVersion>.model_card.md`: purpose, evaluation,
+  runtime compatibility, limitations, and artifact verification.
+
+The UCI artifact is **not direct-runtime compatible**. The metadata explicitly
+sets `runtime_compatible=false` because runtime v1 has unit/scale differences
+and `successive_outbidding=null`. The runtime-simulated OOF evaluation sets that
+feature to null and uses the median imputer. F15/F17 must select an artifact only
+when `runtime_compatible=true`; otherwise they must keep the rules fallback.
+SHAP compatibility is recorded separately as `shap_compatible`.
+
 ## Realtime fraud scoring (F15)
 
 F15 registers `RealtimeFraudScorer.handle_bid_placed` on `bid.placed` immediately

@@ -1,0 +1,148 @@
+{
+  "experiment": "E2",
+  "model": "random_forest",
+  "model_version": "rf-3e24ffb-f23a8d4e33c2",
+  "config_hash": "f23a8d4e33c2",
+  "seed": 42,
+  "n_splits": 5,
+  "group_key": "Auction_ID",
+  "split_strategy": "GroupKFold",
+  "split_fingerprint_sha256": "dc5a863b410f4546120f485eaa6b74ecb933fb5b3bab3ae6e47f22ca61695fd7",
+  "feature_names": [
+    "bidder_tendency",
+    "bidding_ratio",
+    "successive_outbidding",
+    "last_bidding",
+    "auction_bids",
+    "auction_starting_price",
+    "early_bidding",
+    "winning_ratio",
+    "auction_duration"
+  ],
+  "excluded_columns": [
+    "Record_ID",
+    "Auction_ID",
+    "Bidder_ID",
+    "Class"
+  ],
+  "preprocessing": {
+    "imputer": "SimpleImputer(strategy='median')",
+    "scaler": "StandardScaler()",
+    "fit_scope": "inside_each_training_fold"
+  },
+  "hyperparameters": {
+    "class_weight": "balanced",
+    "n_estimators": 300,
+    "random_state": 42,
+    "n_jobs": 1,
+    "max_depth": null,
+    "min_samples_leaf": 1,
+    "max_features": "sqrt"
+  },
+  "threshold_selection": {
+    "strategy": "oof_max_f1",
+    "scope": "all_out_of_fold_predictions",
+    "selected_threshold": 0.58,
+    "reference_precision": 0.9
+  },
+  "dataset": {
+    "source_path": "data/uci_shill_bidding.csv",
+    "dataset_sha256": "f76ed5d0223a7f1a36a80bedcccc2beff080e27fd6873cab0ea74253730600db",
+    "row_count": 6321,
+    "unique_auctions": 807,
+    "unique_bidders": 1054,
+    "positive_count": 675,
+    "negative_count": 5646,
+    "positive_rate": 0.106787
+  },
+  "fold_summary": {
+    "pr_auc_mean": 0.996727,
+    "pr_auc_std": 0.003157,
+    "roc_auc_mean": 0.999509,
+    "roc_auc_std": 0.000562,
+    "f1_mean": 0.986537,
+    "f1_std": 0.005744,
+    "train_seconds_mean": 0.873538,
+    "train_seconds_std": 0.041301
+  },
+  "oof_summary": {
+    "pr_auc": 0.996924,
+    "roc_auc": 0.999517,
+    "threshold": 0.58,
+    "precision": 0.993985,
+    "recall": 0.979259,
+    "f1": 0.986567,
+    "recall_at_reference_precision": 0.98963
+  },
+  "runtime_simulated_summary": {
+    "successive_outbidding": "set_to_null_then_median_imputed",
+    "threshold": 0.58,
+    "pr_auc": 0.50726,
+    "roc_auc": 0.862511,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "recall_at_reference_precision": 0.0
+  },
+  "runtime_compatibility": {
+    "compatible_for_direct_runtime_inference": false,
+    "reason": "E1 baseline is trained on normalized UCI Shill Bidding features; runtime_v1 differs in unit/scale or availability on 5 of 9 features.",
+    "incompatible_features": {
+      "successive_outbidding": {
+        "uci_column": "Successive_Outbidding",
+        "uci_unit": "discrete_{0,0.5,1}",
+        "runtime_unit": "null",
+        "parity_status": "unavailable_in_runtime_v1",
+        "notes": "Runtime v1 always outputs null because Auction rejects consecutive bids from the current leader."
+      },
+      "auction_bids": {
+        "uci_column": "Auction_Bids",
+        "uci_unit": "normalized_ratio_[0,1]",
+        "runtime_unit": "ratio_vs_category_peer_mean",
+        "parity_status": "scale_mismatch",
+        "notes": "Runtime divides prefix total bids by mean historical same-category peer bids at the same elapsed duration ratio; null when baseline is missing or zero."
+      },
+      "auction_starting_price": {
+        "uci_column": "Starting_Price_Average",
+        "uci_unit": "normalized_ratio_[0,1]",
+        "runtime_unit": "integer_vnd",
+        "parity_status": "scale_mismatch",
+        "notes": "UCI stores normalized starting price average in [0, 1], whereas runtime uses positive integer VND."
+      },
+      "early_bidding": {
+        "uci_column": "Early_Bidding",
+        "uci_unit": "progress_ratio_[0,1]",
+        "runtime_unit": "binary_{0,1}",
+        "parity_status": "scale_mismatch",
+        "notes": "UCI stores continuous early progress in [0, 1]; runtime v1 outputs 1.0 if first bid is strictly before 25% of auction duration, else 0.0."
+      },
+      "auction_duration": {
+        "uci_column": "Auction_Duration",
+        "uci_unit": "days",
+        "runtime_unit": "seconds",
+        "parity_status": "scale_mismatch",
+        "notes": "UCI stores duration in days while runtime uses duration in seconds."
+      }
+    },
+    "runtime_simulated": {
+      "successive_outbidding": "set_to_null_then_median_imputed",
+      "threshold": 0.58,
+      "pr_auc": 0.50726,
+      "roc_auc": 0.862511,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "recall_at_reference_precision": 0.0
+    }
+  },
+  "library_versions": {
+    "python": "3.13.6",
+    "numpy": "2.2.4",
+    "scikit_learn": "1.6.1",
+    "lightgbm": "4.6.0",
+    "joblib": "1.4.2",
+    "shap": "0.48.0"
+  },
+  "generated_at_utc": "2026-12-20T13:06:43.063004+00:00",
+  "git_commit": "3e24ffb"
+}

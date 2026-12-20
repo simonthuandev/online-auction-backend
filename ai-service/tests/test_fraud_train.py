@@ -15,9 +15,13 @@ from app.fraud.train import (
     METRICS_CSV_FIELDNAMES,
     PREDICTIONS_CSV_FIELDNAMES,
     TrainConfig,
+    TreeExperiment,
+    TreeTrainConfig,
     build_group_splits,
     build_lr_pipeline,
     evaluate_e1_baseline,
+    evaluate_tree_experiment,
+    export_tree_artifact,
     load_uci_dataset,
     run_e1_baseline,
 )
@@ -220,6 +224,119 @@ def test_rejects_insufficient_groups_and_single_class_folds(tmp_path: Path) -> N
     bad_csv.write_text("Record_ID,Auction_ID\n1,2\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Invalid UCI CSV schema"):
         load_uci_dataset(bad_csv)
+
+
+def test_e2_e3_synthetic_outputs_share_e1_split_fingerprint(tmp_path: Path) -> None:
+    csv_path = _write_synthetic_uci_csv(
+        tmp_path / "uci.csv",
+        num_auctions=12,
+        rows_per_auction=6,
+    )
+    dataset = load_uci_dataset(csv_path)
+    e1 = evaluate_e1_baseline(
+        dataset,
+        TrainConfig(seed=42, n_splits=5),
+        git_commit="fixed-sha",
+    )
+    e1_config = e1.config_payload
+    e1_predictions_path = tmp_path / "fraud_e1_predictions.csv"
+    with e1_predictions_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=PREDICTIONS_CSV_FIELDNAMES,
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        writer.writerows(e1.prediction_rows)
+
+    for experiment in ("E2", "E3"):
+        config = TreeTrainConfig(
+            experiment=cast(TreeExperiment, experiment),
+            seed=42,
+            n_splits=5,
+            n_estimators=20,
+        )
+        result = evaluate_tree_experiment(
+            dataset,
+            config,
+            e1_config=e1_config,
+            e1_predictions_path=e1_predictions_path,
+            git_commit="fixed-sha",
+        )
+        assert (
+            result.config_payload["split_fingerprint_sha256"]
+            == (e1_config["split_fingerprint_sha256"])
+        )
+        assert len(result.prediction_rows) == len(dataset.labels)
+        assert {row["fold"] for row in result.prediction_rows} == {"1", "2", "3", "4", "5"}
+        assert (
+            result.config_payload["runtime_compatibility"][
+                "compatible_for_direct_runtime_inference"
+            ]
+            is False
+        )
+
+
+def test_e2_synthetic_artifact_reload_metadata_and_runtime_null(tmp_path: Path) -> None:
+    csv_path = _write_synthetic_uci_csv(
+        tmp_path / "uci.csv",
+        num_auctions=12,
+        rows_per_auction=6,
+    )
+    dataset = load_uci_dataset(csv_path)
+    e1 = evaluate_e1_baseline(
+        dataset,
+        TrainConfig(seed=42, n_splits=5),
+        git_commit="fixed-sha",
+    )
+    config = TreeTrainConfig(
+        experiment="E2",
+        seed=42,
+        n_splits=5,
+        n_estimators=20,
+    )
+    result = evaluate_tree_experiment(
+        dataset,
+        config,
+        e1_config=e1.config_payload,
+        git_commit="fixed-sha",
+    )
+    models_dir = tmp_path / "models"
+    artifact_path, metadata_path, card_path = export_tree_artifact(
+        result,
+        dataset,
+        models_dir=models_dir,
+    )
+    assert artifact_path.is_file()
+    assert metadata_path.is_file()
+    assert card_path.is_file()
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    assert metadata["modelVersion"] == result.model_version
+    assert metadata["runtime_compatible"] is False
+    assert metadata["clean_process_reload"] is True
+    assert metadata["shap_compatible"] is True
+    assert metadata["runtime_simulated_metrics"]["successive_outbidding"] == (
+        "set_to_null_then_median_imputed"
+    )
+
+
+def test_tree_rejects_e1_split_fingerprint_mismatch(tmp_path: Path) -> None:
+    csv_path = _write_synthetic_uci_csv(tmp_path / "uci.csv", num_auctions=10)
+    dataset = load_uci_dataset(csv_path)
+    e1 = evaluate_e1_baseline(
+        dataset,
+        TrainConfig(seed=42, n_splits=5),
+        git_commit="fixed-sha",
+    )
+    bad_e1_config = dict(e1.config_payload)
+    bad_e1_config["split_fingerprint_sha256"] = "different"
+    with pytest.raises(ValueError, match="E1 split fingerprint mismatch"):
+        evaluate_tree_experiment(
+            dataset,
+            TreeTrainConfig(experiment="E2", seed=42, n_splits=5, n_estimators=20),
+            e1_config=bad_e1_config,
+            git_commit="fixed-sha",
+        )
 
 
 def test_real_e1_artifacts_match_uci_dataset_when_present() -> None:
