@@ -218,6 +218,21 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="AI_OUTBOX_LEASE_OWNER",
     )
+    ai_fraud_model_path: Path | None = Field(
+        default=None,
+        validation_alias="AI_FRAUD_MODEL_PATH",
+    )
+    ai_fraud_model_card_path: Path | None = Field(
+        default=None,
+        validation_alias="AI_FRAUD_MODEL_CARD_PATH",
+    )
+
+    @field_validator("ai_fraud_model_path", "ai_fraud_model_card_path", mode="before")
+    @classmethod
+    def empty_path_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("ai_database_url")
     @classmethod
@@ -311,6 +326,8 @@ _ENV_NAMES = {
     "ai_outbox_backoff_min_seconds": "AI_OUTBOX_BACKOFF_MIN_SECONDS",
     "ai_outbox_backoff_max_seconds": "AI_OUTBOX_BACKOFF_MAX_SECONDS",
     "ai_outbox_lease_owner": "AI_OUTBOX_LEASE_OWNER",
+    "ai_fraud_model_path": "AI_FRAUD_MODEL_PATH",
+    "ai_fraud_model_card_path": "AI_FRAUD_MODEL_CARD_PATH",
 }
 
 

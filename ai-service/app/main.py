@@ -11,12 +11,14 @@ from starlette.responses import Response
 
 from app.config import Settings, get_settings
 from app.errors import handle_http_exception, handle_unexpected_exception, handle_validation_error
+from app.fraud.realtime import register_realtime_fraud_handlers
 from app.logging_config import configure_logging
 from app.messaging.consumer import RabbitMQConsumer
 from app.messaging.registry import EventHandlerRegistry
 from app.messaging.relay import OutboxRelay
 from app.projections.handlers import register_projection_handlers
 from app.projections.maintenance import ProjectionMaintenance
+from app.routers.events import router as events_router
 from app.routers.health import router as health_router
 
 logger = logging.getLogger("ai_service")
@@ -41,6 +43,10 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         configure_logging(settings)
         registry = EventHandlerRegistry()
         register_projection_handlers(registry)
+        application.state.realtime_fraud_scorer = register_realtime_fraud_handlers(
+            registry,
+            settings,
+        )
         consumer = RabbitMQConsumer(settings, registry)
         application.state.consumer = consumer
         relay = OutboxRelay(settings)
@@ -64,6 +70,7 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         lifespan=lifespan,
     )
     application.include_router(health_router)
+    application.include_router(events_router)
     application.add_exception_handler(HTTPException, handle_http_exception)
     application.add_exception_handler(RequestValidationError, handle_validation_error)
     application.add_exception_handler(Exception, handle_unexpected_exception)

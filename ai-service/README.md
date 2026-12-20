@@ -3,8 +3,21 @@
 FastAPI service for the AI platform. P02 provides liveness/readiness, shared
 access-token verification, and the Alembic migration runner. P03 adds the
 RabbitMQ consumer inbox. P04 adds the auction/bid read projection, REST
-bootstrap, and category enrichment; fraud scoring, recommendations, outbox,
-and ML models remain separate tasks.
+bootstrap, and category enrichment. P05 adds the transactional outbox relay,
+R12/R13 add recommendation vectors and interactions, and F15 adds realtime
+fraud scoring.
+
+R13 collects authenticated `view` and `watch` events through `POST /api/events`.
+Send `{auctionId,type,occurredAt}` with a USER access token and an
+`Idempotency-Key` header (1–128 characters). The response is
+`202 {"eventId":"<uuid>","status":"accepted"}`. Reusing the key with the
+same normalized body returns the same response; a changed body returns 409.
+Events more than five minutes in the future return 400. `bid.placed` and
+`auction.ended` provide `bid` and `won` through the existing broker consumer.
+After migration `0005_interactions`, `Interaction`, `InteractionRequest`, and
+`UserProfile` live only in `ai_db`. `rebuild_profile(session, user_id, as_of)`
+recalculates category scores and weighted mean prices, including newly enriched
+auction metadata. Scores use view=1, watch=2, bid=3, won=5 and a 14-day half-life.
 
 ## Requirements and local setup
 
@@ -80,6 +93,8 @@ or private key belongs in this repository.
 | `AI_OUTBOX_BACKOFF_MIN_SECONDS` | No | `1`; initial retry backoff |
 | `AI_OUTBOX_BACKOFF_MAX_SECONDS` | No | `60`; retry backoff ceiling |
 | `AI_OUTBOX_LEASE_OWNER` | No | Empty; defaults to hostname plus PID |
+| `AI_FRAUD_MODEL_PATH` | No | Optional path to a runtime-compatible `.joblib` fraud classifier |
+| `AI_FRAUD_MODEL_CARD_PATH` | No | Optional path to the model card JSON paired with `AI_FRAUD_MODEL_PATH` |
 
 ## Run
 
@@ -99,7 +114,7 @@ Endpoints:
 | Route | Behavior |
 | --- | --- |
 | `GET /healthz` | Fast liveness response; does not access the database. |
-| `GET /readyz` | Requires a reachable `ai_db` and all Alembic revisions applied; otherwise returns 503. If the database is ready but RabbitMQ/bootstrap is unavailable, returns 200 with `status: degraded` and dependency details. |
+| `GET /readyz` | Requires a reachable `ai_db` and all Alembic revisions applied; otherwise returns 503. If the database is ready but the RabbitMQ consumer, outbox relay, or bootstrap is unavailable, returns 200 with `status: degraded` and dependency details. |
 
 Both routes are public. A not-ready response uses the platform envelope:
 `{ "code", "message", "requestId", "details"? }`. Valid `X-Request-Id` values are
@@ -343,7 +358,12 @@ migrations roll back their changes.
 Add a migration under `app/migrations/versions/` with the next ordered
 revision. Keep SQL owned by this service and use only `ai_db`. P03 adds
 `0002_processed_event`, which creates `ProcessedEvent`; P04 adds
-`0003_projection_tables`, which creates the projection tables and constraints.
+`0004_projection_tables`, which creates the projection tables and constraints.
+R12 creates `ProductVector` in `0003_product_vector`. P05's
+`0005_outbox_event` and R13/F15's `0005_interactions` / `0006_fraud_score`
+are joined by `0007_merge_ai_heads`. This merge revision preserves both
+histories and allows existing standalone P05 or main databases to upgrade to
+one head.
 
 ## JWT and error handling
 
@@ -472,6 +492,100 @@ selects eligible candidates. R14–R16 handle eligibility, fallback, and HTTP
 integration. Use an empty, dedicated `AI_TEST_DATABASE_URL` to run the opt-in
 PostgreSQL snapshot test.
 
+## Fraud baseline training E1 (F13)
+
+F13 trains the baseline Logistic Regression model (`E1`) on
+`data/uci_shill_bidding.csv` using 5-fold `GroupKFold` grouped by `Auction_ID`
+so no auction appears in both training and validation splits. The 3 ID columns
+(`Record_ID`, `Auction_ID`, `Bidder_ID`) and `Class` are excluded from the
+9-feature matrix `X`. Fold-local `SimpleImputer(strategy="median")` +
+`StandardScaler()` + `LogisticRegression(class_weight="balanced")` prevents
+preprocessing leakage across folds.
+
+Run from `ai-service/` (Python 3.13):
+
+```powershell
+python -m app.fraud.train `
+  --input ../data/uci_shill_bidding.csv `
+  --output-metrics ../results/fraud_e1.csv `
+  --output-predictions ../results/fraud_e1_predictions.csv `
+  --output-config ../results/fraud_e1_config.json `
+  --seed 42 --n-splits 5
+python -m pytest tests/test_fraud_train.py
+```
+
+Outputs:
+
+- `results/fraud_e1.csv`: per-fold (`fold_1`..`fold_5`), `oof_overall`,
+  `fold_mean`, and `fold_std` metrics (`pr_auc`, `roc_auc`, `precision`,
+  `recall`, `f1`, confusion counts) with `dataset_sha256` and `git_commit`.
+- `results/fraud_e1_predictions.csv`: out-of-fold probability and binary
+  predictions for all 6,321 rows.
+- `results/fraud_e1_config.json`: E1 hyperparameters, `split_fingerprint_sha256`
+  (reused by F16 to guarantee identical folds), and explicit runtime
+  compatibility metadata (`compatible_for_direct_runtime_inference: false` due to
+  unit/scale differences documented in `RUNTIME_UCI_COMPATIBILITY`).
+
+## Realtime fraud scoring (F15)
+
+F15 registers `RealtimeFraudScorer.handle_bid_placed` on `bid.placed` immediately
+after projection updates inside the same `RabbitMQConsumer` transaction:
+
+- Migration `0006_fraud_score` creates `"FraudScore"` in `ai_db` with JSONB
+  `features` and `reasons`, `modelVersion`, `stage` (`realtime` / `post_auction`),
+  composite uniqueness `("sourceEventId", "bidderId", "stage")`, and partial
+  unique index `"FraudScore_realtime_event_uq"` on `("sourceEventId")` where
+  `stage = 'realtime'`.
+- Context queries load only `ai_db` projections (`AuctionProjection`,
+  `BidProjection`) strictly bounded to `occurredAt <= bidTime` and historical
+  auctions with `endedAt < startTime` — zero cross-service DB queries or HTTP
+  calls inside the consumer transaction.
+- **Rules + compatible model loading:** Evaluates D01 rules (`bidder_tendency >= 0.80`
+  with ≥5 history auctions, `bidding_ratio >= 0.50` with ≥6 prefix bids,
+  `winning_ratio <= 0.10` with ≥10 history auctions; score = signals / 3,
+  flagged when ≥2 signals). Loads `AI_FRAUD_MODEL_PATH` only when its model card
+  explicitly declares runtime compatibility (`compatibleForRuntime` /
+  `compatible_for_direct_runtime_inference` == `true`), valid `featureNames`,
+  `"realtime"` stage support, and a valid threshold in `(0, 1)`; otherwise falls
+  back cleanly to `rules-v1`.
+
+Run F15 unit and opt-in PostgreSQL integration tests from `ai-service/`:
+
+```powershell
+python -m pytest tests/test_fraud_realtime.py
+python -m pytest -m integration tests/test_fraud_realtime_integration.py
+```
+
+## Fraud simulator (F14)
+
+F14 generates reproducible synthetic auctions, bids, ground-truth shill labels,
+and provenance metadata for offline fraud testing (`T-F02` / `T-F04` / E5). Every
+simulated bid obeys backend Auction invariants (UUIDv5 identifiers, UTC `Z`
+timestamps, positive integer VND strings, no self-bidding by sellers, no
+consecutive bids by the current leader, strictly increasing prices).
+
+Run from `ai-service/` (Python 3.13) into an empty output directory:
+
+```powershell
+python -m app.simulate.fraud --seed 42 --history-days 14 --eval-days 7 --output-dir "$env:TEMP/auction-f14-demo"
+python -m pytest tests/test_fraud_simulator.py
+```
+
+The evaluation split covers four behavioral scenarios alongside normal buyers:
+
+- `solo_shill` (`isShill=1`): concentrated on one seller, bids early and often,
+  does not win.
+- `colluding_pair` (`isShill=1`): paired accounts sharing a `collusionGroupId`
+  that alternate bids to evade the consecutive-leader restriction.
+- `adaptive_shill` (`isShill=1`): spreads bids across general sellers and wins
+  occasional low-price auctions to evade static thresholds.
+- `suspicious_legit` (`isShill=0`): loyal collector concentrated on one seller
+  who bids aggressively but genuinely wins auctions (hard negative).
+
+Outputs (`auctions.csv`, `bids.csv`, `labels.csv`, `manifest.json`) mark
+`synthetic: true` and `dataOrigin: "f14_fraud_simulator"` so simulated fixtures
+remain strictly separated from the real UCI dataset.
+
 ## Package layout and integration points
 
 ```text
@@ -485,9 +599,9 @@ app/
   migrations/             Alembic environment and ordered SQL revisions
   messaging/              RabbitMQ consumer, topology, validator, inbox, registry
   projections/            Reserved for P04
-  fraud/                  Reserved for F12/F15/F17/F18
+  fraud/                  UCI EDA, shared 9-feature extractor, E1 LR trainer (F11-F13); runtime scoring in F15/F17/F18
   recommend/              Product vectors, content ranking, and future recommendation work
-  simulate/               Reserved for R11/F14
+  simulate/               Reproducible recommendation (R11) and fraud (F14) simulators
   demo/                   Reserved for P08
   models/                 Reserved for service-owned models
 tests/                    Unit tests and opt-in database integration tests
@@ -500,7 +614,7 @@ tests/                    Unit tests and opt-in database integration tests
   `app/migrations/versions/`; P06's `ai-migrate` will run the same
   `python -m app.migrate upgrade` command.
 - **Add consumers/startup work:** P03 owns the service consumer in
-  `app/messaging/`; P05 may add outbox publication later. Lifecycle startup/
+  `app/messaging/`; P05 provides the outbox relay. Lifecycle startup/
   shutdown stays in `app/main.py`.
 - **Read configuration:** use typed settings from `app/config.py`. Database
   configuration is constrained to `ai_db`; do not query or import another
@@ -517,8 +631,9 @@ tests/                    Unit tests and opt-in database integration tests
 P03 implements the consumer foundation described in the
 [D01 decisions](../docs/D01_CONTRACT_DECISIONS.md). D01 confirms
 `queue.ai.events`, the three Auction bindings, 5-second retry TTL, and three
-retries. The seven AI APIs and `fraud.flagged` remain assigned to later tasks
-in the [task plan](../Task_Plan_AI.xlsx).
+retries. P05 provides the `fraud.flagged.v1` event contract and relay; the
+remaining business routes and notification integration are assigned in the
+[task plan](../Task_Plan_AI.xlsx).
 
 P06 remains responsible for the Dockerfile, Compose services and health
 probes, `ai_db` and its dedicated role, KrakenD routing, and passing the
