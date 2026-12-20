@@ -16,6 +16,7 @@ from app.messaging.consumer import RabbitMQConsumer
 from app.messaging.registry import EventHandlerRegistry
 from app.projections.handlers import register_projection_handlers
 from app.projections.maintenance import ProjectionMaintenance
+from app.routers.events import router as events_router
 from app.routers.health import router as health_router
 
 logger = logging.getLogger("ai_service")
@@ -59,6 +60,7 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         lifespan=lifespan,
     )
     application.include_router(health_router)
+    application.include_router(events_router)
     application.add_exception_handler(HTTPException, handle_http_exception)
     application.add_exception_handler(RequestValidationError, handle_validation_error)
     application.add_exception_handler(Exception, handle_unexpected_exception)
