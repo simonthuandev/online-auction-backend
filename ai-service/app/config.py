@@ -182,6 +182,21 @@ class Settings(BaseSettings):
         le=1000,
         validation_alias="AI_ENRICHMENT_MAX_PER_CYCLE",
     )
+    ai_fraud_model_path: Path | None = Field(
+        default=None,
+        validation_alias="AI_FRAUD_MODEL_PATH",
+    )
+    ai_fraud_model_card_path: Path | None = Field(
+        default=None,
+        validation_alias="AI_FRAUD_MODEL_CARD_PATH",
+    )
+
+    @field_validator("ai_fraud_model_path", "ai_fraud_model_card_path", mode="before")
+    @classmethod
+    def empty_path_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("ai_database_url")
     @classmethod
@@ -258,6 +273,8 @@ _ENV_NAMES = {
     "ai_enrichment_interval_seconds": "AI_ENRICHMENT_INTERVAL_SECONDS",
     "ai_enrichment_retry_backoff_seconds": "AI_ENRICHMENT_RETRY_BACKOFF_SECONDS",
     "ai_enrichment_max_per_cycle": "AI_ENRICHMENT_MAX_PER_CYCLE",
+    "ai_fraud_model_path": "AI_FRAUD_MODEL_PATH",
+    "ai_fraud_model_card_path": "AI_FRAUD_MODEL_CARD_PATH",
 }
 
 
