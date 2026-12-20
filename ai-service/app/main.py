@@ -11,6 +11,7 @@ from starlette.responses import Response
 
 from app.config import Settings, get_settings
 from app.errors import handle_http_exception, handle_unexpected_exception, handle_validation_error
+from app.fraud.realtime import register_realtime_fraud_handlers
 from app.logging_config import configure_logging
 from app.messaging.consumer import RabbitMQConsumer
 from app.messaging.registry import EventHandlerRegistry
@@ -41,6 +42,10 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         configure_logging(settings)
         registry = EventHandlerRegistry()
         register_projection_handlers(registry)
+        application.state.realtime_fraud_scorer = register_realtime_fraud_handlers(
+            registry,
+            settings,
+        )
         consumer = RabbitMQConsumer(settings, registry)
         application.state.consumer = consumer
         maintenance = ProjectionMaintenance(settings)

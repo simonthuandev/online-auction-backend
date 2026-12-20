@@ -85,6 +85,8 @@ or private key belongs in this repository.
 | `AI_ENRICHMENT_INTERVAL_SECONDS` | No | `30`; category scan interval |
 | `AI_ENRICHMENT_RETRY_BACKOFF_SECONDS` | No | `5`; retry interval after worker failure |
 | `AI_ENRICHMENT_MAX_PER_CYCLE` | No | `20`; maximum rows enriched per cycle |
+| `AI_FRAUD_MODEL_PATH` | No | Optional path to a runtime-compatible `.joblib` fraud classifier |
+| `AI_FRAUD_MODEL_CARD_PATH` | No | Optional path to the model card JSON paired with `AI_FRAUD_MODEL_PATH` |
 
 ## Run
 
@@ -472,6 +474,36 @@ Outputs:
   (reused by F16 to guarantee identical folds), and explicit runtime
   compatibility metadata (`compatible_for_direct_runtime_inference: false` due to
   unit/scale differences documented in `RUNTIME_UCI_COMPATIBILITY`).
+
+## Realtime fraud scoring (F15)
+
+F15 registers `RealtimeFraudScorer.handle_bid_placed` on `bid.placed` immediately
+after projection updates inside the same `RabbitMQConsumer` transaction:
+
+- Migration `0006_fraud_score` creates `"FraudScore"` in `ai_db` with JSONB
+  `features` and `reasons`, `modelVersion`, `stage` (`realtime` / `post_auction`),
+  composite uniqueness `("sourceEventId", "bidderId", "stage")`, and partial
+  unique index `"FraudScore_realtime_event_uq"` on `("sourceEventId")` where
+  `stage = 'realtime'`.
+- Context queries load only `ai_db` projections (`AuctionProjection`,
+  `BidProjection`) strictly bounded to `occurredAt <= bidTime` and historical
+  auctions with `endedAt < startTime` — zero cross-service DB queries or HTTP
+  calls inside the consumer transaction.
+- **Rules + compatible model loading:** Evaluates D01 rules (`bidder_tendency >= 0.80`
+  with ≥5 history auctions, `bidding_ratio >= 0.50` with ≥6 prefix bids,
+  `winning_ratio <= 0.10` with ≥10 history auctions; score = signals / 3,
+  flagged when ≥2 signals). Loads `AI_FRAUD_MODEL_PATH` only when its model card
+  explicitly declares runtime compatibility (`compatibleForRuntime` /
+  `compatible_for_direct_runtime_inference` == `true`), valid `featureNames`,
+  `"realtime"` stage support, and a valid threshold in `(0, 1)`; otherwise falls
+  back cleanly to `rules-v1`.
+
+Run F15 unit and opt-in PostgreSQL integration tests from `ai-service/`:
+
+```powershell
+python -m pytest tests/test_fraud_realtime.py
+python -m pytest -m integration tests/test_fraud_realtime_integration.py
+```
 
 ## Fraud simulator (F14)
 
