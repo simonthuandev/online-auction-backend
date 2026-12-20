@@ -117,6 +117,46 @@ or private key belongs in this repository.
 | `AI_FRAUD_MODEL_PATH` | No | Optional path to a runtime-compatible `.joblib` fraud classifier |
 | `AI_FRAUD_MODEL_CARD_PATH` | No | Optional path to the model card JSON paired with `AI_FRAUD_MODEL_PATH` |
 
+## Docker Compose & KrakenD integration (P06)
+
+From the repository root:
+
+```bash
+npm run setup:dev
+docker compose up -d --build
+```
+
+- `npm run setup:dev` generates `AI_DB_USER` (`ai_app`), `AI_DB_PASSWORD`,
+  `AI_DATABASE_URL` (`postgresql+psycopg://...`), and default `AI_*` settings in
+  `.env` while preserving existing secrets and database volumes.
+- `db-bootstrap` provisions the isolated `ai_app` PostgreSQL role and `ai_db`
+  database (`REVOKE CONNECT FROM PUBLIC`), without touching the 6 NestJS
+  databases.
+- `ai-migrate` runs `python -m app.migrate upgrade` before `ai-service` starts.
+- `ai-service` mounts only `.local/keys/public.pem` read-only and exposes port
+  `127.0.0.1:${AI_PORT:-8000}:8000` in dev (`docker-compose.override.yml`).
+- `contracts/openapi/ai.json` is the OpenAPI source of truth for KrakenD
+  routing (`npm run contracts:generate` / `npm run contracts:check`).
+
+| Method & Path | Backend Path | Auth / Role | Status |
+| --- | --- | --- | --- |
+| `GET /api/ai/health` | `/readyz` | public | implemented |
+| `POST /api/events` | `/api/events` | bearer `USER` | implemented |
+| `GET /api/recommendations/for-me` | `/api/recommendations/for-me` | bearer `USER` | planned |
+| `GET /api/auctions/{id}/similar` | `/api/auctions/{id}/similar` | bearer `USER` | planned |
+| `GET /api/admin/fraud/cases` | `/api/admin/fraud/cases` | bearer `ADMIN` | planned |
+| `GET /api/admin/fraud/cases/stats` | `/api/admin/fraud/cases/stats` | bearer `ADMIN` | planned |
+| `GET /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | planned |
+| `PATCH /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | planned |
+
+Verify direct AI JWT/role enforcement and KrakenD routing:
+
+```bash
+curl -s http://localhost:8000/readyz
+curl -s http://localhost:8080/api/ai/health
+curl -i -X POST http://localhost:8000/api/events -H "x-user-id: 10000000-0000-4000-8000-000000000003"
+```
+
 ## Run
 
 From `ai-service/`:
@@ -328,7 +368,47 @@ cancelled-auction event. P04 therefore cannot infer category from events and
 does not create cancellation projection state from a missing event. These
 limits remain for F15/F17/R13/P08.
 
-### Run with local RabbitMQ
+### Docker Compose & KrakenD integration (P06)
+
+From the repository root:
+
+```bash
+npm run setup:dev
+docker compose up -d --build
+```
+
+- `npm run setup:dev` generates `AI_DB_USER` (`ai_app`), `AI_DB_PASSWORD`,
+  `AI_DATABASE_URL` (`postgresql+psycopg://...`), and default `AI_*` settings in
+  `.env` while preserving existing secrets and database volumes.
+- `db-bootstrap` provisions the isolated `ai_app` PostgreSQL role and `ai_db`
+  database (`REVOKE CONNECT FROM PUBLIC`), without touching the 6 NestJS
+  databases.
+- `ai-migrate` runs `python -m app.migrate upgrade` before `ai-service` starts.
+- `ai-service` mounts only `.local/keys/public.pem` read-only and exposes port
+  `127.0.0.1:${AI_PORT:-8000}:8000` in dev (`docker-compose.override.yml`).
+- `contracts/openapi/ai.json` is the OpenAPI source of truth for KrakenD
+  routing (`npm run contracts:generate` / `npm run contracts:check`).
+
+| Method & Path | Backend Path | Auth / Role | Status |
+| --- | --- | --- | --- |
+| `GET /api/ai/health` | `/readyz` | public | implemented |
+| `POST /api/events` | `/api/events` | bearer `USER` | implemented |
+| `GET /api/recommendations/for-me` | `/api/recommendations/for-me` | bearer `USER` | planned |
+| `GET /api/auctions/{id}/similar` | `/api/auctions/{id}/similar` | bearer `USER` | planned |
+| `GET /api/admin/fraud/cases` | `/api/admin/fraud/cases` | bearer `ADMIN` | planned |
+| `GET /api/admin/fraud/cases/stats` | `/api/admin/fraud/cases/stats` | bearer `ADMIN` | planned |
+| `GET /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | planned |
+| `PATCH /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | planned |
+
+Verify direct AI JWT/role enforcement and KrakenD routing:
+
+```bash
+curl -s http://localhost:8000/readyz
+curl -s http://localhost:8080/api/ai/health
+curl -i -X POST http://localhost:8000/api/events -H "x-user-id: 10000000-0000-4000-8000-000000000003"
+```
+
+## Run with local RabbitMQ
 
 P06 owns the Compose broker. Start the platform broker and database, then:
 
@@ -713,7 +793,10 @@ retries. P05 provides the `fraud.flagged.v1` event contract and relay; the
 remaining business routes and notification integration are assigned in the
 [task plan](../Task_Plan_AI.xlsx).
 
-P06 remains responsible for the Dockerfile, Compose services and health
-probes, `ai_db` and its dedicated role, KrakenD routing, and passing the
-runtime configuration to `ai-service` and `ai-migrate`. This P02 change does
-not modify those platform files.
+P06 implements `ai-service/Dockerfile`, Compose `ai-migrate`/`ai-service`
+services and health probes, isolated `ai_db`/`ai_app` provisioning via
+`db-bootstrap`, `contracts/openapi/ai.json`, and KrakenD gateway generation
+(`gatewayServices` / `gatewayDocuments` in `scripts/platform/catalog.mjs`).
+The remaining recommendation (R16), admin fraud review (F18), notification
+integration (P07), and demo (P08) tasks are tracked in
+[the task plan](../Task_Plan_AI.xlsx).
