@@ -122,6 +122,15 @@ services:
       - './scripts:/app/scripts:ro'
       - './tsconfig.json:/app/tsconfig.json:ro'
       - './nest-cli.json:/app/nest-cli.json:ro'
+  ai-service:
+    environment:
+      AI_ENVIRONMENT: 'development'
+      AI_CONSUMER_ALLOW_DEMO: '${AI_CONSUMER_ALLOW_DEMO:-true}'
+    volumes:
+      - './ai-service/app:/app/ai-service/app:ro'
+      - './contracts/events:/app/contracts/events:ro'
+    ports:
+      - '127.0.0.1:${AI_PORT:-8000}:8000'
   mailpit:
     image: 'axllent/mailpit:latest'
     profiles:

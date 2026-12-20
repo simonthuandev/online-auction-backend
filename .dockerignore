@@ -10,3 +10,12 @@ local_docs
 *.log
 **/*.tsbuildinfo
 docs
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/*.py[cod]
+data
+results
+Task_Plan_AI.xlsx

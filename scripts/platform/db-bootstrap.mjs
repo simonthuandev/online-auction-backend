@@ -15,7 +15,7 @@ const identifier = (s) => '"' + s.replaceAll('"', '""') + '"';
 const literal = (s) => "'" + s.replaceAll("'", "''") + "'";
 await admin.connect();
 try {
-  for (const s of services) {
+  for (const s of [...services, 'ai']) {
     const u = process.env[s.toUpperCase() + '_DB_USER'];
     const p = process.env[s.toUpperCase() + '_DB_PASSWORD'];
     if (!u || !p) throw Error(`Missing database role settings for ${s}`);
@@ -79,7 +79,7 @@ try {
     } finally {
       await local.end();
     }
-    if (process.env.ENABLE_SHADOW_DATABASES === 'true') {
+    if (process.env.ENABLE_SHADOW_DATABASES === 'true' && s !== 'ai') {
       const shadow = s + '_shadow';
       if (
         !(

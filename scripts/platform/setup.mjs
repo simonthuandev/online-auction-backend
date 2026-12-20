@@ -45,6 +45,15 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     SMTP_SECURE: 'false',
     EMAIL_NOTIFY_OUTBID: 'false',
     EMAIL_ALLOW_TEST_DOMAINS: 'false',
+    AI_SERVICE_NAME: 'ai-service',
+    AI_SERVICE_VERSION: '0.1.0',
+    AI_ENVIRONMENT: 'development',
+    AI_LOG_LEVEL: 'INFO',
+    AI_DB_CONNECT_TIMEOUT_SECONDS: '2',
+    AI_CONSUMER_ENABLED: 'true',
+    AI_OUTBOX_ENABLED: 'true',
+    AI_BOOTSTRAP_ENABLED: 'true',
+    AI_ENRICHMENT_ENABLED: 'true',
   };
   const optionalEmptyKeys = [
     'VNPAY_TMN_CODE',
@@ -62,6 +71,8 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     'SMTP_HOST',
     'SMTP_USER',
     'SMTP_PASS',
+    'AI_FRAUD_MODEL_PATH',
+    'AI_FRAUD_MODEL_CARD_PATH',
   ];
   const merged = { ...defaults, ...entries };
   for (const [k, v] of Object.entries(defaults)) if (!merged[k]) merged[k] = v;
@@ -83,6 +94,12 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
       `postgresql://${merged[k + '_DB_USER']}:${encodeURIComponent(merged[k + '_DB_PASSWORD'])}@localhost:${merged.POSTGRES_PORT}/${s}_db`;
     merged[k + '_SERVICE_URL'] ||= `http://localhost:${merged[k + '_PORT']}`;
   }
+  merged.AI_PORT ||= '8000';
+  merged.AI_DB_USER ||= 'ai_app';
+  merged.AI_DB_PASSWORD ||= randomBytes(24).toString('hex');
+  merged.AI_DATABASE_URL ||=
+    `postgresql+psycopg://${merged.AI_DB_USER}:${encodeURIComponent(merged.AI_DB_PASSWORD)}@localhost:${merged.POSTGRES_PORT}/ai_db`;
+  merged.AI_SERVICE_URL ||= `http://localhost:${merged.AI_PORT}`;
   merged.REDIS_URL ||= `redis://:${merged.REDIS_PASSWORD}@localhost:${merged.REDIS_PORT}`;
   // Replace legacy guest URL only; RabbitMQ guest cannot be used across container networks.
   if (!merged.RABBITMQ_URL || merged.RABBITMQ_URL.includes('guest:guest'))

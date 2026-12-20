@@ -74,6 +74,8 @@ services:
       PAYMENT_DB_PASSWORD: '${PAYMENT_DB_PASSWORD}'
       NOTIFICATION_DB_USER: '${NOTIFICATION_DB_USER}'
       NOTIFICATION_DB_PASSWORD: '${NOTIFICATION_DB_PASSWORD}'
+      AI_DB_USER: '${AI_DB_USER}'
+      AI_DB_PASSWORD: '${AI_DB_PASSWORD}'
       POSTGRES_USER: '${POSTGRES_USER}'
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD}'
       POSTGRES_DB: '${POSTGRES_DB}'
@@ -98,6 +100,7 @@ services:
       ORDER_PORT: '${ORDER_PORT:-3004}'
       PAYMENT_PORT: '${PAYMENT_PORT:-3005}'
       NOTIFICATION_PORT: '${NOTIFICATION_PORT:-3006}'
+      AI_PORT: '${AI_PORT:-8000}'
       JWT_ISSUER: '${JWT_ISSUER}'
       JWT_AUDIENCE: '${JWT_AUDIENCE}'
     volumes:
@@ -475,6 +478,63 @@ services:
         condition: 'service_healthy'
     ports:
       - '${NOTIFICATION_PORT:-3006}:3006'
+  ai-migrate:
+    build:
+      context: '.'
+      dockerfile: 'ai-service/Dockerfile'
+      target: 'migration'
+    environment:
+      AI_DATABASE_URL: 'postgresql+psycopg://${AI_DB_USER}:${AI_DB_PASSWORD}@postgres:5432/ai_db'
+    depends_on:
+      db-bootstrap:
+        condition: 'service_completed_successfully'
+  ai-service:
+    build:
+      context: '.'
+      dockerfile: 'ai-service/Dockerfile'
+      target: 'runtime'
+    init: true
+    restart: 'unless-stopped'
+    environment:
+      AI_SERVICE_NAME: '${AI_SERVICE_NAME:-ai-service}'
+      AI_SERVICE_VERSION: '${AI_SERVICE_VERSION:-0.1.0}'
+      AI_ENVIRONMENT: 'production'
+      AI_LOG_LEVEL: '${AI_LOG_LEVEL:-INFO}'
+      AI_PORT: '8000'
+      AI_DB_CONNECT_TIMEOUT_SECONDS: '${AI_DB_CONNECT_TIMEOUT_SECONDS:-2}'
+      AI_DATABASE_URL: 'postgresql+psycopg://${AI_DB_USER}:${AI_DB_PASSWORD}@postgres:5432/ai_db'
+      JWT_ISSUER: '${JWT_ISSUER}'
+      JWT_AUDIENCE: '${JWT_AUDIENCE}'
+      JWT_PUBLIC_KEY_PATH: '/run/keys/public.pem'
+      RABBITMQ_URL: 'amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/'
+      AI_CONSUMER_ENABLED: '${AI_CONSUMER_ENABLED:-true}'
+      AI_CONSUMER_ALLOW_DEMO: 'false'
+      AI_OUTBOX_ENABLED: '${AI_OUTBOX_ENABLED:-true}'
+      AI_EVENT_SCHEMA_DIR: '/app/contracts/events'
+      AUCTION_SERVICE_URL: 'http://auction-service:3003'
+      PRODUCT_SERVICE_URL: 'http://product-service:3002'
+      AI_BOOTSTRAP_ENABLED: '${AI_BOOTSTRAP_ENABLED:-true}'
+      AI_ENRICHMENT_ENABLED: '${AI_ENRICHMENT_ENABLED:-true}'
+      AI_FRAUD_MODEL_PATH: '${AI_FRAUD_MODEL_PATH:-}'
+      AI_FRAUD_MODEL_CARD_PATH: '${AI_FRAUD_MODEL_CARD_PATH:-}'
+    volumes:
+      - './.local/keys/public.pem:/run/keys/public.pem:ro'
+    stop_grace_period: '15s'
+    healthcheck:
+      test:
+        - 'CMD'
+        - 'python'
+        - '-c'
+        - "import urllib.request, sys; r = urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3); sys.exit(0 if r.status == 200 else 1)"
+      interval: '10s'
+      timeout: '4s'
+      retries: 10
+      start_period: '30s'
+    depends_on:
+      ai-migrate:
+        condition: 'service_completed_successfully'
+      rabbitmq:
+        condition: 'service_healthy'
 volumes:
   postgres-data: {}
   rabbitmq-data: {}
