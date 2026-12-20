@@ -1,0 +1,4 @@
+experiment,model,modelVersion,pr_auc,roc_auc,precision,recall,f1,threshold
+E1,logistic_regression,e1-lr-uci-v1,0.947755,0.995712,0.845088,0.994074,0.913547,0.500000
+E2,random_forest,rf-3e24ffb-f23a8d4e33c2,0.996924,0.999517,0.993985,0.979259,0.986567,0.580000
+E3,lightgbm,lgbm-3e24ffb-fa619d1d6b9f,0.995555,0.997684,0.994030,0.986667,0.990335,0.964126
