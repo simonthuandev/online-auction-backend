@@ -170,7 +170,7 @@ def test_realtime_scoring_persists_jsonb_dedupes_and_rolls_back() -> None:
                 assert saved.model_version == RULES_MODEL_VERSION
                 assert set(saved.features.keys()) == set(FEATURE_NAMES)
 
-            # Inject a downstream failure -> ProcessedEvent, BidProjection, and FraudScore roll back.
+            # Downstream failure rolls back ProcessedEvent, BidProjection, and FraudScore.
             async def failing_downstream(
                 _session: AsyncSession,
                 _event: IntegrationEvent,

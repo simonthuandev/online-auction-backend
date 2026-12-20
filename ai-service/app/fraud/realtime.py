@@ -231,7 +231,11 @@ def load_compatible_artifact(
     raw_version = card_data.get("modelVersion")
     if raw_version is None:
         raw_version = card_data.get("model_version")
-    if not isinstance(raw_version, str) or not raw_version.strip() or len(raw_version.strip()) > 128:
+    if (
+        not isinstance(raw_version, str)
+        or not raw_version.strip()
+        or len(raw_version.strip()) > 128
+    ):
         logger.warning(
             "fraud_artifact_rejected",
             extra={"reason_type": "invalid_model_version"},
@@ -619,13 +623,26 @@ class RealtimeFraudScorer:
             "created_at": datetime.now(UTC),
         }
         dialect_name = session.bind.dialect.name if session.bind is not None else "postgresql"
-        stmt = (
-            sqlite_insert(FraudScore) if dialect_name == "sqlite" else pg_insert(FraudScore)
+        if dialect_name == "sqlite":
+            result = await session.execute(
+                sqlite_insert(FraudScore)
+                .values(**values)
+                .on_conflict_do_nothing()
+                .returning(FraudScore.id)
+            )
+        else:
+            result = await session.execute(
+                pg_insert(FraudScore)
+                .values(**values)
+                .on_conflict_do_nothing()
+                .returning(FraudScore.id)
+            )
+        raw_id = result.scalar_one_or_none()
+        inserted_id: UUID | None = (
+            raw_id
+            if raw_id is None or isinstance(raw_id, UUID)
+            else UUID(str(raw_id))
         )
-        result = await session.execute(
-            stmt.values(**values).on_conflict_do_nothing().returning(FraudScore.id)
-        )
-        inserted_id = result.scalar_one_or_none()
         return PersistedFraudScore(
             score_id=inserted_id,
             inserted=inserted_id is not None,

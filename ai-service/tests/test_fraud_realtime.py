@@ -694,7 +694,13 @@ def test_realtime_event_dedupe_partial_index_blocks_second_bidder_for_same_event
                     '"flagged","reasons","features","modelVersion","scoredAt","createdAt") '
                     "VALUES (:id,:ev,:auc,:bid1,'realtime',0.0,0,'[]','{}','rules-v1',:t,:t)"
                 ),
-                {"id": str(uuid4()), "ev": str(shared_event_id), "auc": str(auction_id), "bid1": str(uuid4()), "t": now},
+                {
+                    "id": str(uuid4()),
+                    "ev": str(shared_event_id),
+                    "auc": str(auction_id),
+                    "bid1": str(uuid4()),
+                    "t": now,
+                },
             )
         with pytest.raises(IntegrityError):
             with engine.begin() as conn:
