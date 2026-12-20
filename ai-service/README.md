@@ -3,8 +3,9 @@
 FastAPI service for the AI platform. P02 provides liveness/readiness, shared
 access-token verification, and the Alembic migration runner. P03 adds the
 RabbitMQ consumer inbox. P04 adds the auction/bid read projection, REST
-bootstrap, and category enrichment; fraud scoring, recommendations, outbox,
-and ML models remain separate tasks.
+bootstrap, and category enrichment. P05 adds the transactional outbox relay,
+R12/R13 add recommendation vectors and interactions, and F15 adds realtime
+fraud scoring.
 
 R13 collects authenticated `view` and `watch` events through `POST /api/events`.
 Send `{auctionId,type,occurredAt}` with a USER access token and an
@@ -85,6 +86,13 @@ or private key belongs in this repository.
 | `AI_ENRICHMENT_INTERVAL_SECONDS` | No | `30`; category scan interval |
 | `AI_ENRICHMENT_RETRY_BACKOFF_SECONDS` | No | `5`; retry interval after worker failure |
 | `AI_ENRICHMENT_MAX_PER_CYCLE` | No | `20`; maximum rows enriched per cycle |
+| `AI_OUTBOX_ENABLED` | No | `true`; enable the transactional outbox relay |
+| `AI_OUTBOX_POLL_INTERVAL_SECONDS` | No | `1`; relay poll interval |
+| `AI_OUTBOX_BATCH_SIZE` | No | `10`; rows leased per poll |
+| `AI_OUTBOX_LEASE_SECONDS` | No | `15`; lease duration |
+| `AI_OUTBOX_BACKOFF_MIN_SECONDS` | No | `1`; initial retry backoff |
+| `AI_OUTBOX_BACKOFF_MAX_SECONDS` | No | `60`; retry backoff ceiling |
+| `AI_OUTBOX_LEASE_OWNER` | No | Empty; defaults to hostname plus PID |
 | `AI_FRAUD_MODEL_PATH` | No | Optional path to a runtime-compatible `.joblib` fraud classifier |
 | `AI_FRAUD_MODEL_CARD_PATH` | No | Optional path to the model card JSON paired with `AI_FRAUD_MODEL_PATH` |
 
@@ -106,7 +114,7 @@ Endpoints:
 | Route | Behavior |
 | --- | --- |
 | `GET /healthz` | Fast liveness response; does not access the database. |
-| `GET /readyz` | Requires a reachable `ai_db` and all Alembic revisions applied; otherwise returns 503. If the database is ready but RabbitMQ/bootstrap is unavailable, returns 200 with `status: degraded` and dependency details. |
+| `GET /readyz` | Requires a reachable `ai_db` and all Alembic revisions applied; otherwise returns 503. If the database is ready but the RabbitMQ consumer, outbox relay, or bootstrap is unavailable, returns 200 with `status: degraded` and dependency details. |
 
 Both routes are public. A not-ready response uses the platform envelope:
 `{ "code", "message", "requestId", "details"? }`. Valid `X-Request-Id` values are
@@ -148,6 +156,44 @@ is copied to the DLQ as `{ "malformed": "<raw UTF-8 bytes>" }`.
 The consumer uses `aio-pika==9.5.5` with publisher confirms. The database
 handler runs through an async SQLAlchemy session, so the event loop is not
 blocked by synchronous database calls.
+
+## Transactional outbox and relay (P05)
+
+`OutboxEvent` is owned by `ai_db`. Business handlers must use the supplied
+async SQLAlchemy session and call `enqueue_event(session, event)` in the same
+transaction as their score/case write. The helper validates the event against
+`contracts/events`, allocates the next aggregate version under a PostgreSQL
+transaction advisory lock, and inserts the durable envelope. It never publishes
+after commit.
+
+F17 can build and enqueue a fraud alert with:
+
+```python
+event = build_fraud_flagged_event(
+    case_id=case_id,
+    auction_id=auction_id,
+    bidder_id=bidder_id,
+    score=score,
+    reasons=reasons,
+    model_version="rules-v1",
+    flagged_at=flagged_at,
+    correlation_id=correlation_id,
+)
+await enqueue_event(session, event)
+```
+
+The relay is a background task in the FastAPI lifespan. It leases due rows with
+`SELECT ... FOR UPDATE SKIP LOCKED`, preserves aggregate version order, asserts
+the durable topic exchange `ai_exchange`, and waits for publisher confirms.
+Successful rows become `SENT`; publish errors increment attempts, sanitize the
+error, clear the lease, and apply capped exponential backoff. A crash after
+publish and before the database update is safe because the same `eventId` is
+published again.
+
+Broker loss does not stop HTTP or business writes. `/readyz` reports
+`dependencies.broker` and `dependencies.relay` as degraded until the relay
+reconnects. The relay is not a notification consumer and does not add P07's
+Notification queue binding or `FRAUD_ALERT` enum.
 
 ### Inbox transaction
 
@@ -312,7 +358,12 @@ migrations roll back their changes.
 Add a migration under `app/migrations/versions/` with the next ordered
 revision. Keep SQL owned by this service and use only `ai_db`. P03 adds
 `0002_processed_event`, which creates `ProcessedEvent`; P04 adds
-`0003_projection_tables`, which creates the projection tables and constraints.
+`0004_projection_tables`, which creates the projection tables and constraints.
+R12 creates `ProductVector` in `0003_product_vector`. P05's
+`0005_outbox_event` and R13/F15's `0005_interactions` / `0006_fraud_score`
+are joined by `0007_merge_ai_heads`. This merge revision preserves both
+histories and allows existing standalone P05 or main databases to upgrade to
+one head.
 
 ## JWT and error handling
 
@@ -563,7 +614,7 @@ tests/                    Unit tests and opt-in database integration tests
   `app/migrations/versions/`; P06's `ai-migrate` will run the same
   `python -m app.migrate upgrade` command.
 - **Add consumers/startup work:** P03 owns the service consumer in
-  `app/messaging/`; P05 may add outbox publication later. Lifecycle startup/
+  `app/messaging/`; P05 provides the outbox relay. Lifecycle startup/
   shutdown stays in `app/main.py`.
 - **Read configuration:** use typed settings from `app/config.py`. Database
   configuration is constrained to `ai_db`; do not query or import another
@@ -580,8 +631,9 @@ tests/                    Unit tests and opt-in database integration tests
 P03 implements the consumer foundation described in the
 [D01 decisions](../docs/D01_CONTRACT_DECISIONS.md). D01 confirms
 `queue.ai.events`, the three Auction bindings, 5-second retry TTL, and three
-retries. The seven AI APIs and `fraud.flagged` remain assigned to later tasks
-in the [task plan](../Task_Plan_AI.xlsx).
+retries. P05 provides the `fraud.flagged.v1` event contract and relay; the
+remaining business routes and notification integration are assigned in the
+[task plan](../Task_Plan_AI.xlsx).
 
 P06 remains responsible for the Dockerfile, Compose services and health
 probes, `ai_db` and its dedicated role, KrakenD routing, and passing the

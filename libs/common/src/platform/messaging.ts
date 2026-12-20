@@ -35,7 +35,11 @@ export async function enqueueEvent(tx: Transaction, event: IntegrationEvent) {
     event.eventId,
     event.aggregateId,
     event.aggregateVersion,
-    event.producer === 'auction' ? 'auction_exchange' : 'payment_exchange',
+    event.producer === 'auction'
+      ? 'auction_exchange'
+      : event.producer === 'payment'
+        ? 'payment_exchange'
+        : 'ai_exchange',
     event.eventName,
     JSON.stringify(event),
   );

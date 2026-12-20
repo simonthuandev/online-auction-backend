@@ -204,9 +204,7 @@ def test_realtime_scoring_persists_jsonb_dedupes_and_rolls_back() -> None:
             assert processed_count == 0
         finally:
             async with session_factory() as session, session.begin():
-                await session.execute(
-                    delete(FraudScore).where(FraudScore.auction_id == auction_id)
-                )
+                await session.execute(delete(FraudScore).where(FraudScore.auction_id == auction_id))
                 await session.execute(
                     delete(BidProjection).where(BidProjection.auction_id == auction_id)
                 )

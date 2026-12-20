@@ -42,7 +42,7 @@ from app.projections.repository import normalize_uuid, parse_datetime, parse_mon
 logger = logging.getLogger("ai_service")
 
 RULES_MODEL_VERSION = "rules-v1"
-REALTIME_STAGE = "realtime"
+REALTIME_STAGE: Literal["realtime"] = "realtime"
 MAX_REASONS = 3
 MAX_CATEGORY_PEER_AUCTIONS = 200
 
@@ -386,11 +386,7 @@ def score_features(
     model_flagged = prob >= artifact.threshold
     flagged = rule_eval.flagged or model_flagged
     reasons = list(rule_eval.reasons)
-    if (
-        model_flagged
-        and "model_threshold_exceeded" not in reasons
-        and len(reasons) < MAX_REASONS
-    ):
+    if model_flagged and "model_threshold_exceeded" not in reasons and len(reasons) < MAX_REASONS:
         reasons.append("model_threshold_exceeded")
 
     return RealtimeScoreDecision(
@@ -438,9 +434,7 @@ class RealtimeFraudScorer:
         card_path: Path | None = None,
     ) -> None:
         self.artifact = (
-            artifact
-            if artifact is not None
-            else load_compatible_artifact(model_path, card_path)
+            artifact if artifact is not None else load_compatible_artifact(model_path, card_path)
         )
 
     async def _load_scoring_context(
@@ -639,9 +633,7 @@ class RealtimeFraudScorer:
             )
         raw_id = result.scalar_one_or_none()
         inserted_id: UUID | None = (
-            raw_id
-            if raw_id is None or isinstance(raw_id, UUID)
-            else UUID(str(raw_id))
+            raw_id if raw_id is None or isinstance(raw_id, UUID) else UUID(str(raw_id))
         )
         return PersistedFraudScore(
             score_id=inserted_id,

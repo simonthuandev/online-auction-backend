@@ -540,9 +540,13 @@ def test_realtime_handler_persists_fraud_score_dedupes_and_excludes_future_data(
                 # Replay same event directly to handler -> ON CONFLICT DO NOTHING dedupes.
                 asyncio.run(registry.dispatch(async_adapter, bid_ev))
 
-            rows = sync_session.execute(
-                select(FraudScore).where(FraudScore.source_event_id == target_event_id)
-            ).scalars().all()
+            rows = (
+                sync_session.execute(
+                    select(FraudScore).where(FraudScore.source_event_id == target_event_id)
+                )
+                .scalars()
+                .all()
+            )
             assert len(rows) == 1
             saved = rows[0]
             assert saved.auction_id == current_auction_id
@@ -558,6 +562,7 @@ def test_realtime_handler_persists_fraud_score_dedupes_and_excludes_future_data(
             assert saved.features["bidder_tendency"] == 1.0
             # 4 bidder bids out of 6 prefix bids (future bid at +40m excluded).
             assert saved.features["bidding_ratio"] == pytest.approx(4 / 6)
+            sync_session.rollback()
 
             # Check DB constraints reject invalid score / stage.
             with pytest.raises(IntegrityError):

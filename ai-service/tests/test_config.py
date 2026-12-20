@@ -112,3 +112,21 @@ def test_rabbitmq_url_uses_platform_user_and_password(settings: Settings) -> Non
     )
 
     assert configured.rabbitmq_connection_url == ("amqp://auction:p%40ss@broker:5673/")
+
+
+def test_outbox_lease_owner_defaults_to_host_and_pid(settings: Settings) -> None:
+    assert settings.outbox_lease_owner
+    assert "-" in settings.outbox_lease_owner
+
+
+def test_outbox_backoff_max_must_not_be_below_min(settings: Settings) -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            ai_database_url=settings.ai_database_url,
+            jwt_public_key_path=settings.jwt_public_key_path,
+            jwt_issuer=settings.jwt_issuer,
+            jwt_audience=settings.jwt_audience,
+            ai_environment="test",
+            ai_outbox_backoff_min_seconds=10,
+            ai_outbox_backoff_max_seconds=5,
+        )
