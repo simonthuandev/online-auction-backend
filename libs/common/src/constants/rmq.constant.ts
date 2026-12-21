@@ -34,6 +34,7 @@ export const RMQ_BINDINGS = [
       ['auction_exchange', 'bid.placed'],
       ['auction_exchange', 'auction.ended'],
       ['payment_exchange', 'payment.succeeded'],
+      ['ai_exchange', 'fraud.flagged'],
     ],
   },
 ] as const;
