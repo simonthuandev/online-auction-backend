@@ -26,6 +26,8 @@ const keys = generateKeyPairSync('rsa', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
 import {
+  services,
+  gatewayServices,
   gateway,
   isImplementedRoute,
   isStubRoute,
@@ -209,6 +211,7 @@ describe('contracts', () => {
       'order',
       'payment',
       'notification',
+      'ai',
     ]) {
       const doc = document(service);
       for (const ops of Object.values(doc.paths))
@@ -227,6 +230,100 @@ describe('contracts', () => {
             ).not.toThrow();
         }
     }
+  });
+  it('keeps six NestJS services while exposing AI routes on KrakenD gateway', () => {
+    expect(services).toEqual([
+      'auth',
+      'product',
+      'auction',
+      'order',
+      'payment',
+      'notification',
+    ]);
+    expect(gatewayServices).toEqual([...services, 'ai']);
+
+    const aiDoc = document('ai');
+    const postEventSchema =
+      aiDoc.paths['/api/events'].post.requestBody!.content['application/json']
+        .schema;
+    const checkEvent = validator(postEventSchema, aiDoc);
+    expect(
+      checkEvent({
+        auctionId: randomUUID(),
+        type: 'view',
+        occurredAt: new Date().toISOString(),
+      }),
+    ).toBe(true);
+    expect(
+      checkEvent({
+        auctionId: randomUUID(),
+        type: 'bid',
+        occurredAt: new Date().toISOString(),
+      }),
+    ).toBe(false);
+    expect(
+      checkEvent({
+        auctionId: randomUUID(),
+        type: 'watch',
+        occurredAt: new Date().toISOString(),
+        extra: true,
+      }),
+    ).toBe(false);
+
+    const patchCaseSchema =
+      aiDoc.paths['/api/admin/fraud/cases/{id}'].patch.requestBody!.content[
+        'application/json'
+      ].schema;
+    const checkCase = validator(patchCaseSchema, aiDoc);
+    expect(checkCase({ status: 'CONFIRMED', note: 'Verified shill pair' })).toBe(
+      true,
+    );
+    expect(checkCase({ status: 'PENDING', note: 'Cannot revert' })).toBe(false);
+    expect(checkCase({ status: 'DISMISSED', note: '' })).toBe(false);
+
+    const gwDocker = gateway('docker', {});
+    const aiEndpoints = gwDocker.endpoints.filter((ep) =>
+      ep.backend[0].host.includes('http://ai-service:8000'),
+    );
+    expect(aiEndpoints).toHaveLength(8);
+    expect(
+      aiEndpoints.find((ep) => ep.endpoint === '/api/ai/health')?.extra_config,
+    ).toBeUndefined();
+    expect(
+      aiEndpoints.find((ep) => ep.endpoint === '/api/ai/health')?.backend[0]
+        .url_pattern,
+    ).toBe('/readyz');
+    for (const protectedPath of [
+      '/api/events',
+      '/api/recommendations/for-me',
+      '/api/auctions/{id}/similar',
+      '/api/admin/fraud/cases',
+      '/api/admin/fraud/cases/stats',
+      '/api/admin/fraud/cases/{id}',
+    ]) {
+      const matches = aiEndpoints.filter((ep) => ep.endpoint === protectedPath);
+      expect(matches.length).toBeGreaterThan(0);
+      for (const ep of matches) {
+        expect(ep.extra_config?.['auth/validator']).toBeDefined();
+      }
+    }
+
+    const statsIndex = gwDocker.endpoints.findIndex(
+      (ep) => ep.method === 'GET' && ep.endpoint === '/api/admin/fraud/cases/stats',
+    );
+    const byIdIndex = gwDocker.endpoints.findIndex(
+      (ep) => ep.method === 'GET' && ep.endpoint === '/api/admin/fraud/cases/{id}',
+    );
+    expect(statsIndex).toBeGreaterThan(-1);
+    expect(byIdIndex).toBeGreaterThan(statsIndex);
+
+    const gwHost = gateway('host', { AI_PORT: '18000' });
+    const hostAiHealth = gwHost.endpoints.find(
+      (ep) => ep.endpoint === '/api/ai/health',
+    );
+    expect(hostAiHealth?.backend[0].host).toEqual([
+      'http://host.docker.internal:18000',
+    ]);
   });
 });
 describe('internal HTTP failure policy', () => {

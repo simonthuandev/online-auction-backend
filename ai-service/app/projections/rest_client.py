@@ -94,6 +94,12 @@ class RestSourceClient:
 
 
 class AuctionRestClient(RestSourceClient):
+    async def get_auction(self, auction_id: UUID, *, correlation_id: UUID) -> dict[str, Any]:
+        response = await self._request(f"/auctions/{auction_id}", correlation_id=correlation_id)
+        if not isinstance(response, dict):
+            raise SourceResponseError("auction response is not an object")
+        return response
+
     async def list_auctions(
         self,
         *,
@@ -102,6 +108,7 @@ class AuctionRestClient(RestSourceClient):
         page: int,
         page_size: int,
         correlation_id: UUID,
+        category_id: UUID | None = None,
     ) -> dict[str, Any]:
         response = await self._request(
             "/auctions",
@@ -111,6 +118,7 @@ class AuctionRestClient(RestSourceClient):
                 "sort": sort,
                 "page": page,
                 "pageSize": page_size,
+                **({"categoryId": str(category_id)} if category_id is not None else {}),
             },
         )
         if not isinstance(response, dict):
