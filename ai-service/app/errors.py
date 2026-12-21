@@ -37,16 +37,19 @@ async def handle_http_exception(request: Request, error: Exception) -> JSONRespo
     if not isinstance(error, HTTPException):
         return error_response(request, 500, "INTERNAL_SERVER_ERROR", "Internal server error")
     code, message = {
+        400: ("INVALID_REQUEST", "Invalid request"),
         401: ("UNAUTHORIZED", "Unauthorized"),
         403: ("FORBIDDEN", "Forbidden"),
         404: ("NOT_FOUND", "Not found"),
         405: ("METHOD_NOT_ALLOWED", "Method not allowed"),
+        409: ("CONFLICT", "Conflict"),
     }.get(error.status_code, ("REQUEST_FAILED", "Request failed"))
     return error_response(request, error.status_code, code, message, error.headers)
 
 
 async def handle_validation_error(request: Request, _error: Exception) -> JSONResponse:
-    return error_response(request, 422, "INVALID_REQUEST", "Invalid request")
+    status_code = 400 if request.url.path.startswith("/api/admin/fraud/cases") else 422
+    return error_response(request, status_code, "INVALID_REQUEST", "Invalid request")
 
 
 async def handle_unexpected_exception(request: Request, error: Exception) -> JSONResponse:

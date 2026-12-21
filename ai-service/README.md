@@ -183,10 +183,10 @@ docker compose up -d --build
 | `POST /api/events` | `/api/events` | bearer `USER` | implemented |
 | `GET /api/recommendations/for-me` | `/api/recommendations/for-me` | bearer `USER` | planned |
 | `GET /api/auctions/{id}/similar` | `/api/auctions/{id}/similar` | bearer `USER` | planned |
-| `GET /api/admin/fraud/cases` | `/api/admin/fraud/cases` | bearer `ADMIN` | planned |
-| `GET /api/admin/fraud/cases/stats` | `/api/admin/fraud/cases/stats` | bearer `ADMIN` | planned |
-| `GET /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | planned |
-| `PATCH /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | planned |
+| `GET /api/admin/fraud/cases` | `/api/admin/fraud/cases` | bearer `ADMIN` | implemented |
+| `GET /api/admin/fraud/cases/stats` | `/api/admin/fraud/cases/stats` | bearer `ADMIN` | implemented |
+| `GET /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | implemented |
+| `PATCH /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | implemented |
 
 Verify direct AI JWT/role enforcement and KrakenD routing:
 
@@ -434,10 +434,10 @@ docker compose up -d --build
 | `POST /api/events` | `/api/events` | bearer `USER` | implemented |
 | `GET /api/recommendations/for-me` | `/api/recommendations/for-me` | bearer `USER` | planned |
 | `GET /api/auctions/{id}/similar` | `/api/auctions/{id}/similar` | bearer `USER` | planned |
-| `GET /api/admin/fraud/cases` | `/api/admin/fraud/cases` | bearer `ADMIN` | planned |
-| `GET /api/admin/fraud/cases/stats` | `/api/admin/fraud/cases/stats` | bearer `ADMIN` | planned |
-| `GET /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | planned |
-| `PATCH /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | planned |
+| `GET /api/admin/fraud/cases` | `/api/admin/fraud/cases` | bearer `ADMIN` | implemented |
+| `GET /api/admin/fraud/cases/stats` | `/api/admin/fraud/cases/stats` | bearer `ADMIN` | implemented |
+| `GET /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | implemented |
+| `PATCH /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | implemented |
 
 Verify direct AI JWT/role enforcement and KrakenD routing:
 
@@ -781,6 +781,70 @@ from creating a second case or event. `FraudCase` also stores nullable review
 columns (`reviewedBy`, `reviewedAt`, `note`) for F18. F17 does not lock an
 account or call another service.
 
+## Admin fraud case review (F18)
+
+F18 exposes four `ADMIN`-only routes under `/api/admin/fraud/cases`:
+
+| Route | Behavior |
+| --- | --- |
+| `GET /api/admin/fraud/cases` | Paginated list, optional `status=PENDING\|CONFIRMED\|DISMISSED`, `page` default 1, `pageSize` default 20 and maximum 100. Stable order is `createdAt DESC, id DESC`. |
+| `GET /api/admin/fraud/cases/stats` | One aggregate query returning `{pending,confirmed,dismissed}` with all three keys. |
+| `GET /api/admin/fraud/cases/{id}` | Case detail plus the originating `FraudScore` stage, features, threshold and mode. Missing features remain `null`. |
+| `PATCH /api/admin/fraud/cases/{id}` | Atomically review a `PENDING` case as `CONFIRMED` or `DISMISSED`. |
+
+The PATCH body is exactly `{status,note}`. `status` cannot be `PENDING`; `note`
+is trimmed and must contain 1–500 characters after trimming. D01 defines the
+500-character maximum, so F18 uses it instead of the older 1000-character
+example. Extra properties are rejected. `reviewedBy` comes only from JWT `sub`
+and a spoofed `x-user-id` or body field has no effect.
+
+The review update is one `UPDATE ... WHERE id = :id AND status = 'PENDING'`
+with database `CURRENT_TIMESTAMP` for `reviewedAt`/`updatedAt`. A second
+concurrent review receives `409`. Repeating the same actor, status and trimmed
+note returns `200` with the existing detail; a different actor or decision
+returns `409`. Invalid UUIDs return `400`, and missing cases return `404`.
+
+F17 already created the review columns, so migration `0009_fraud_case_review`
+does not add duplicate columns. It adds review consistency and note-length
+CHECK constraints plus descending `(createdAt,id)` and
+`(status,createdAt,id)` indexes. F18 only updates `FraudCase`: it does not
+lock an account, call Auth or another service, publish an event, or write
+outbox data. This is intentionally not an account-lock workflow.
+
+Example PATCH request and response:
+
+```json
+{"status":"DISMISSED","note":"Đã đối chiếu lịch sử bid"}
+```
+
+```json
+{
+  "id":"10000000-0000-4000-8000-000000000010",
+  "auctionId":"10000000-0000-4000-8000-000000000002",
+  "bidderId":"10000000-0000-4000-8000-000000000003",
+  "status":"DISMISSED",
+  "score":0.75,
+  "reasons":["high_bidding_ratio"],
+  "modelVersion":"rules-v1",
+  "createdAt":"2026-01-01T00:00:00Z",
+  "flaggedAt":"2026-01-01T00:00:00Z",
+  "stage":"post_auction",
+  "features":{"successive_outbidding":null},
+  "threshold":0.666667,
+  "mode":"rules",
+  "reviewedBy":"10000000-0000-4000-8000-000000000001",
+  "reviewedAt":"2026-01-01T00:01:00Z",
+  "note":"Đã đối chiếu lịch sử bid"
+}
+```
+
+P06 should use the FastAPI `/openapi.json` operation IDs
+`ai_get__api_admin_fraud_cases`, `ai_get__api_admin_fraud_cases_stats`,
+`ai_get__api_admin_fraud_cases_id`, and
+`ai_patch__api_admin_fraud_cases_id`. P08 can use the four routes directly
+through KrakenD with bearer `ADMIN`. P06 owns the `contracts/openapi/ai.json`
+and KrakenD changes, so F18 does not edit those files.
+
 ## Fraud simulator (F14)
 
 F14 generates reproducible synthetic auctions, bids, ground-truth shill labels,
@@ -864,6 +928,6 @@ P06 implements `ai-service/Dockerfile`, Compose `ai-migrate`/`ai-service`
 services and health probes, isolated `ai_db`/`ai_app` provisioning via
 `db-bootstrap`, `contracts/openapi/ai.json`, and KrakenD gateway generation
 (`gatewayServices` / `gatewayDocuments` in `scripts/platform/catalog.mjs`).
-The remaining recommendation (R16), admin fraud review (F18), notification
-integration (P07), and demo (P08) tasks are tracked in
+The remaining recommendation (R16), notification integration (P07), and demo
+(P08) tasks are tracked in
 [the task plan](../Task_Plan_AI.xlsx).

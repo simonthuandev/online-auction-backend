@@ -13,6 +13,8 @@ from app.config import Settings, get_settings
 from app.errors import handle_http_exception, handle_unexpected_exception, handle_validation_error
 from app.fraud.post_auction import register_post_auction_fraud_handlers
 from app.fraud.realtime import register_realtime_fraud_handlers
+from app.fraud.routes import FraudCaseRepository
+from app.fraud.routes import router as fraud_router
 from app.logging_config import configure_logging
 from app.messaging.consumer import RabbitMQConsumer
 from app.messaging.registry import EventHandlerRegistry
@@ -54,6 +56,10 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         )
         consumer = RabbitMQConsumer(settings, registry)
         application.state.consumer = consumer
+        if not hasattr(application.state, "fraud_repository"):
+            application.state.fraud_repository = FraudCaseRepository(
+                consumer._session_factory
+            )
         relay = OutboxRelay(settings)
         application.state.relay = relay
         maintenance = ProjectionMaintenance(settings)
@@ -76,6 +82,7 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
     )
     application.include_router(health_router)
     application.include_router(events_router)
+    application.include_router(fraud_router)
     application.add_exception_handler(HTTPException, handle_http_exception)
     application.add_exception_handler(RequestValidationError, handle_validation_error)
     application.add_exception_handler(Exception, handle_unexpected_exception)

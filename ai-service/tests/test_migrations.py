@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.migrate import ALEMBIC_INI, create_alembic_config, upgrade
 
-FRAUD_CASE_REVISION = "0008_fraud_case"
+FRAUD_CASE_REVISION = "0009_fraud_case_review"
 
 
 def _copy_migrations(destination: Path) -> Path:
@@ -127,6 +127,20 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
             "createdAt",
             "updatedAt",
         } == set(fraud_case_columns)
+        fraud_case_checks = {
+            check["name"] for check in inspect(engine).get_check_constraints("FraudCase")
+        }
+        assert {
+            "FraudCase_status_check",
+            "FraudCase_score_check",
+            "FraudCase_review_consistency_check",
+            "FraudCase_note_length_check",
+        } <= fraud_case_checks
+        fraud_case_indexes = {
+            index["name"]: index for index in inspect(engine).get_indexes("FraudCase")
+        }
+        assert "FraudCase_created_id_idx" in fraud_case_indexes
+        assert "FraudCase_status_created_id_idx" in fraud_case_indexes
     finally:
         engine.dispose()
 
