@@ -147,6 +147,14 @@ or private key belongs in this repository.
 | `AI_OUTBOX_LEASE_OWNER` | No | Empty; defaults to hostname plus PID |
 | `AI_FRAUD_MODEL_PATH` | No | Optional path to a runtime-compatible `.joblib` fraud classifier |
 | `AI_FRAUD_MODEL_CARD_PATH` | No | Optional path to the model card JSON paired with `AI_FRAUD_MODEL_PATH` |
+| `AI_FRAUD_POST_AUCTION_ENABLED` | No | `true`; enable `auction.ended` scoring |
+| `AI_FRAUD_POST_AUCTION_MAX_BIDDERS` | No | `100`; highest-bid-count bidders are selected first |
+| `AI_FRAUD_SHAP_TIMEOUT_SECONDS` | No | `5`; per-bidder explanation CPU timeout |
+| `AI_FRAUD_RULE_THRESHOLD` | No | `0.666667`; weighted rule threshold |
+| `AI_FRAUD_RULE_WEIGHT_TENDENCY` | No | `0.333333`; tendency rule weight |
+| `AI_FRAUD_RULE_WEIGHT_BIDDING_RATIO` | No | `0.333333`; bidding-ratio rule weight |
+| `AI_FRAUD_RULE_WEIGHT_WINNING_RATIO` | No | `0.333334`; winning-ratio rule weight |
+| `AI_FRAUD_MODEL_THRESHOLD_OVERRIDE` | No | Optional model threshold override; metadata threshold is otherwise used |
 
 ## Docker Compose & KrakenD integration (P06)
 
@@ -744,6 +752,34 @@ Run F15 unit and opt-in PostgreSQL integration tests from `ai-service/`:
 python -m pytest tests/test_fraud_realtime.py
 python -m pytest -m integration tests/test_fraud_realtime_integration.py
 ```
+
+## Post-auction fraud scoring (F17)
+
+F17 registers `PostAuctionFraudScorer.handle_auction_ended` immediately after
+the P04 projection handler. It uses the projection's `endedAt` and only reads
+`BidProjection` rows with `occurredAt <= endedAt`. Historical bidder auctions
+must end strictly before the current auction `startTime`; the current auction
+and future rows are excluded. `successive_outbidding` remains `null` in runtime
+v1 and is preserved in JSONB features.
+The scorer processes at most `AI_FRAUD_POST_AUCTION_MAX_BIDDERS`, prioritizing
+bidder IDs with the largest bid count. For every processed bidder it writes a
+`FraudScore` at stage `post_auction`. A compatible model is loaded only when
+the card declares `runtime_compatible=true` (or the existing
+`runtimeCompatibility` object), supports `post_auction`, and has valid feature
+order and threshold. Missing or incompatible artifacts fall back to `rules-v1`.
+
+For model alerts only, a positive SHAP contribution is translated through the
+central feature-to-reason table and the top three reasons are retained. SHAP is
+run in a thread pool with `AI_FRAUD_SHAP_TIMEOUT_SECONDS`; failures fall back
+to rule reasons or `model_threshold_exceeded`. Rule reasons are
+`high_seller_concentration`, `high_bidding_ratio`, and `low_winning_ratio`.
+
+When a bidder crosses the threshold, F17 inserts `FraudCase(status=PENDING)`
+and `fraud.flagged` outbox data in the same consumer transaction. The unique
+`(auctionId,bidderId)` constraint and `ON CONFLICT DO NOTHING` prevent replay
+from creating a second case or event. `FraudCase` also stores nullable review
+columns (`reviewedBy`, `reviewedAt`, `note`) for F18. F17 does not lock an
+account or call another service.
 
 ## Fraud simulator (F14)
 

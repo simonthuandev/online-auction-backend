@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.migrate import ALEMBIC_INI, create_alembic_config, upgrade
 
-MERGED_REVISION = "0007_merge_ai_heads"
+FRAUD_CASE_REVISION = "0008_fraud_case"
 
 
 def _copy_migrations(destination: Path) -> Path:
@@ -33,10 +33,11 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
     try:
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [(MERGED_REVISION,)]
+        assert rows == [(FRAUD_CASE_REVISION,)]
         assert inspect(engine).get_table_names() == [
             "AuctionProjection",
             "BidProjection",
+            "FraudCase",
             "FraudScore",
             "Interaction",
             "InteractionRequest",
@@ -93,6 +94,8 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
             "reasons",
             "features",
             "modelVersion",
+            "threshold",
+            "mode",
             "scoredAt",
             "createdAt",
         } == set(fraud_columns)
@@ -105,6 +108,25 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
         assert "FraudScore_realtime_event_uq" in fraud_indexes
         assert fraud_indexes["FraudScore_realtime_event_uq"]["unique"]
         assert fraud_indexes["FraudScore_realtime_event_uq"]["column_names"] == ["sourceEventId"]
+        fraud_case_columns = {
+            column["name"]: column for column in inspect(engine).get_columns("FraudCase")
+        }
+        assert {
+            "id",
+            "fraudScoreId",
+            "auctionId",
+            "bidderId",
+            "status",
+            "score",
+            "reasons",
+            "modelVersion",
+            "flaggedAt",
+            "reviewedBy",
+            "reviewedAt",
+            "note",
+            "createdAt",
+            "updatedAt",
+        } == set(fraud_case_columns)
     finally:
         engine.dispose()
 
@@ -126,7 +148,9 @@ def test_upgrade_from_either_branch_preserves_data(tmp_path: Path, previous_head
         upgrade(database_url)
         upgrade(database_url)
         with engine.connect() as connection:
-            assert MigrationContext.configure(connection).get_current_heads() == (MERGED_REVISION,)
+            assert MigrationContext.configure(connection).get_current_heads() == (
+                FRAUD_CASE_REVISION,
+            )
             assert connection.scalar(text('SELECT COUNT(*) FROM "ProductVector"')) == 1
         assert {
             "OutboxEvent",
@@ -142,11 +166,11 @@ def test_upgrade_from_either_branch_preserves_data(tmp_path: Path, previous_head
 def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) -> None:
     migrations_path = tmp_path / "migrations"
     config_path = _copy_migrations(tmp_path)
-    failing = migrations_path / "versions" / "0008_failing.py"
+    failing = migrations_path / "versions" / "0009_failing.py"
     failing.write_text(
         "from alembic import op\n"
         "revision = '0008_failing'\n"
-        f"down_revision = '{MERGED_REVISION}'\n"
+        f"down_revision = '{FRAUD_CASE_REVISION}'\n"
         "branch_labels = None\n"
         "depends_on = None\n"
         "def upgrade():\n"
@@ -172,6 +196,6 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
         assert "rollback_probe" not in inspector.get_table_names()
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [(MERGED_REVISION,)]
+        assert rows == [(FRAUD_CASE_REVISION,)]
     finally:
         engine.dispose()
