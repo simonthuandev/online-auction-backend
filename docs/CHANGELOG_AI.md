@@ -11,3 +11,14 @@
   reporting.
 - P07 owns the Notification consumer binding and `FRAUD_ALERT` enum. P05 does
   not add that binding or enum.
+
+## F17 - Post-auction fraud scoring and cases
+
+- Added `auction.ended` post-auction scoring after P04 projection updates.
+- Added `FraudCase` with unique `(auctionId,bidderId)`, PENDING initial status,
+  nullable F18 review fields, and a reference to the originating `FraudScore`.
+- Added transactional `fraud.flagged` enqueueing only when a new case is inserted.
+- Added runtime-compatible model selection, rules fallback, positive SHAP
+  reason selection, bidder-limit configuration, and post-auction score metadata.
+- F17 does not lock accounts or add a Notification consumer or `FRAUD_ALERT`
+  enum; those remain owned by F18/P07.

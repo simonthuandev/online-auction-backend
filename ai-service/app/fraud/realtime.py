@@ -30,9 +30,11 @@ from app.fraud.features import (
     BidRecord,
     FeatureVectorResult,
     HistoricalAuctionRecord,
+    ScoringStage,
     extract_runtime_features,
 )
 from app.fraud.models import FraudScore
+from app.fraud.reasons import RULE_REASON_BY_FEATURE
 from app.messaging.envelope import IntegrationEvent
 from app.messaging.errors import PermanentMessageError
 from app.messaging.registry import EventHandlerRegistry
@@ -49,7 +51,6 @@ MAX_CATEGORY_PEER_AUCTIONS = 200
 TENDENCY_RULE_THRESHOLD = 0.80
 BIDDING_RATIO_RULE_THRESHOLD = 0.50
 WINNING_RATIO_RULE_THRESHOLD = 0.10
-MIN_RULE_SIGNALS_TO_FLAG = 2
 
 _FORBIDDEN_MODEL_FEATURES = frozenset({*UCI_ID_COLUMNS, UCI_LABEL_COLUMN})
 
@@ -62,12 +63,29 @@ class RuleEvaluation:
 
 
 @dataclass(frozen=True)
+class RuleConfig:
+    threshold: float
+    tendency_weight: float
+    bidding_ratio_weight: float
+    winning_ratio_weight: float
+
+
+DEFAULT_RULE_CONFIG = RuleConfig(
+    threshold=2 / 3,
+    tendency_weight=1 / 3,
+    bidding_ratio_weight=1 / 3,
+    winning_ratio_weight=1 / 3,
+)
+
+
+@dataclass(frozen=True)
 class LoadedModelArtifact:
     model_version: str
     feature_names: tuple[str, ...]
     threshold: float
     handles_missing_values: bool
     estimator: Any
+    shap_compatible: bool = False
 
 
 @dataclass(frozen=True)
@@ -78,6 +96,7 @@ class RealtimeScoreDecision:
     features: dict[str, float | None]
     model_version: str
     mode: Literal["rules", "model"]
+    threshold: float
     scored_at: datetime
 
 
@@ -88,9 +107,14 @@ class PersistedFraudScore:
     decision: RealtimeScoreDecision
 
 
-def evaluate_rules(feature_result: FeatureVectorResult) -> RuleEvaluation:
+def evaluate_rules(
+    feature_result: FeatureVectorResult,
+    rule_config: RuleConfig | None = None,
+) -> RuleEvaluation:
     """Evaluate D01 realtime fraud rules with minimum support thresholds."""
+    config = rule_config or DEFAULT_RULE_CONFIG
     reasons: list[str] = []
+    score = 0.0
     features = feature_result.features
     support = feature_result.support
 
@@ -100,7 +124,8 @@ def evaluate_rules(feature_result: FeatureVectorResult) -> RuleEvaluation:
         and support.bidder_history_auctions >= MIN_HISTORY_AUCTIONS_FOR_TENDENCY
         and tendency >= TENDENCY_RULE_THRESHOLD
     ):
-        reasons.append("high_seller_concentration")
+        reasons.append(RULE_REASON_BY_FEATURE["bidder_tendency"])
+        score += config.tendency_weight
 
     bidding_ratio = features.get("bidding_ratio")
     if (
@@ -108,7 +133,8 @@ def evaluate_rules(feature_result: FeatureVectorResult) -> RuleEvaluation:
         and support.prefix_total_bids >= MIN_PREFIX_BIDS_FOR_RATIO
         and bidding_ratio >= BIDDING_RATIO_RULE_THRESHOLD
     ):
-        reasons.append("high_bidding_ratio")
+        reasons.append(RULE_REASON_BY_FEATURE["bidding_ratio"])
+        score += config.bidding_ratio_weight
 
     winning_ratio = features.get("winning_ratio")
     if (
@@ -116,11 +142,12 @@ def evaluate_rules(feature_result: FeatureVectorResult) -> RuleEvaluation:
         and support.bidder_history_auctions >= MIN_HISTORY_AUCTIONS_FOR_WINNING
         and winning_ratio <= WINNING_RATIO_RULE_THRESHOLD
     ):
-        reasons.append("low_winning_ratio")
+        reasons.append(RULE_REASON_BY_FEATURE["winning_ratio"])
+        score += config.winning_ratio_weight
 
-    score = round(len(reasons) / 3.0, 6)
-    flagged = len(reasons) >= MIN_RULE_SIGNALS_TO_FLAG
-    return RuleEvaluation(score=score, flagged=flagged, reasons=tuple(reasons))
+    rounded_score = round(score, 6)
+    flagged = rounded_score >= config.threshold
+    return RuleEvaluation(score=rounded_score, flagged=flagged, reasons=tuple(reasons))
 
 
 def _resolve_model_card_path(model_path: Path, card_path: Path | None) -> Path | None:
@@ -137,6 +164,9 @@ def _resolve_model_card_path(model_path: Path, card_path: Path | None) -> Path |
 
 
 def _is_runtime_compatible(card: Mapping[str, Any]) -> bool:
+    for key in ("runtime_compatible", "runtimeCompatible"):
+        if key in card:
+            return card[key] is True
     compat = card.get("runtimeCompatibility")
     if compat is None:
         compat = card.get("runtime_compatibility")
@@ -192,6 +222,8 @@ def _extract_feature_names(card: Mapping[str, Any]) -> tuple[str, ...] | None:
 def load_compatible_artifact(
     model_path: Path | None,
     card_path: Path | None = None,
+    *,
+    stage: ScoringStage = "realtime",
 ) -> LoadedModelArtifact | None:
     """Load a lightweight joblib classifier only when its model card proves runtime parity."""
     if model_path is None or not model_path.is_file():
@@ -247,7 +279,7 @@ def load_compatible_artifact(
     if supported_stages is None:
         supported_stages = card_data.get("supported_stages")
     if supported_stages is not None:
-        if not isinstance(supported_stages, list) or REALTIME_STAGE not in supported_stages:
+        if not isinstance(supported_stages, list) or stage not in supported_stages:
             logger.warning(
                 "fraud_artifact_rejected",
                 extra={"reason_type": "unsupported_stage"},
@@ -284,6 +316,20 @@ def load_compatible_artifact(
         )
         return None
 
+    raw_shap_compatible = card_data.get("shap_compatible")
+    if raw_shap_compatible is None:
+        raw_shap_compatible = card_data.get("shapCompatible")
+    if raw_shap_compatible is None:
+        shap_compatible = False
+    elif isinstance(raw_shap_compatible, bool):
+        shap_compatible = raw_shap_compatible
+    else:
+        logger.warning(
+            "fraud_artifact_rejected",
+            extra={"reason_type": "invalid_shap_compatible_flag"},
+        )
+        return None
+
     try:
         estimator = joblib.load(model_path)
     except Exception as error:
@@ -306,15 +352,19 @@ def load_compatible_artifact(
         threshold=threshold,
         handles_missing_values=handles_missing,
         estimator=estimator,
+        shap_compatible=shap_compatible,
     )
 
 
 def score_features(
     feature_result: FeatureVectorResult,
     artifact: LoadedModelArtifact | None = None,
+    *,
+    rule_config: RuleConfig | None = None,
 ) -> RealtimeScoreDecision:
     """Combine D01 rules with an optional runtime-compatible model artifact."""
-    rule_eval = evaluate_rules(feature_result)
+    rule_eval = evaluate_rules(feature_result, rule_config)
+    resolved_rule_config = rule_config or DEFAULT_RULE_CONFIG
     scored_at = feature_result.as_of or datetime.now(UTC)
 
     if artifact is None:
@@ -325,6 +375,7 @@ def score_features(
             features=dict(feature_result.features),
             model_version=RULES_MODEL_VERSION,
             mode="rules",
+            threshold=resolved_rule_config.threshold,
             scored_at=scored_at,
         )
 
@@ -344,6 +395,7 @@ def score_features(
                     features=dict(feature_result.features),
                     model_version=RULES_MODEL_VERSION,
                     mode="rules",
+                    threshold=resolved_rule_config.threshold,
                     scored_at=scored_at,
                 )
             vector.append(float("nan"))
@@ -365,6 +417,7 @@ def score_features(
             features=dict(feature_result.features),
             model_version=RULES_MODEL_VERSION,
             mode="rules",
+            threshold=resolved_rule_config.threshold,
             scored_at=scored_at,
         )
 
@@ -380,6 +433,7 @@ def score_features(
             features=dict(feature_result.features),
             model_version=RULES_MODEL_VERSION,
             mode="rules",
+            threshold=resolved_rule_config.threshold,
             scored_at=scored_at,
         )
 
@@ -396,6 +450,7 @@ def score_features(
         features=dict(feature_result.features),
         model_version=artifact.model_version,
         mode="model",
+        threshold=artifact.threshold,
         scored_at=scored_at,
     )
 
@@ -437,14 +492,14 @@ class RealtimeFraudScorer:
             artifact if artifact is not None else load_compatible_artifact(model_path, card_path)
         )
 
-    async def _load_scoring_context(
+    async def load_scoring_context(
         self,
         session: AsyncSession,
         *,
         auction_id: UUID,
         bidder_id: UUID,
         bid_time: datetime,
-        triggering_bid: BidRecord,
+        triggering_bid: BidRecord | None = None,
     ) -> tuple[
         AuctionMetadata,
         list[BidRecord],
@@ -497,7 +552,8 @@ class RealtimeFraudScorer:
             )
             for row in bid_rows
         ]
-        bids.append(triggering_bid)
+        if triggering_bid is not None:
+            bids.append(triggering_bid)
 
         bidder_history: list[HistoricalAuctionRecord] = []
         category_peers: list[HistoricalAuctionRecord] = []
@@ -601,18 +657,21 @@ class RealtimeFraudScorer:
         auction_id: UUID,
         bidder_id: UUID,
         decision: RealtimeScoreDecision,
+        stage: ScoringStage = REALTIME_STAGE,
     ) -> PersistedFraudScore:
         values = {
             "id": uuid4(),
             "source_event_id": source_event_id,
             "auction_id": auction_id,
             "bidder_id": bidder_id,
-            "stage": REALTIME_STAGE,
+            "stage": stage,
             "score": decision.score,
             "flagged": decision.flagged,
             "reasons": list(decision.reasons),
             "features": dict(decision.features),
             "model_version": decision.model_version,
+            "threshold": decision.threshold,
+            "mode": decision.mode,
             "scored_at": decision.scored_at,
             "created_at": datetime.now(UTC),
         }
@@ -635,6 +694,20 @@ class RealtimeFraudScorer:
         inserted_id: UUID | None = (
             raw_id if raw_id is None or isinstance(raw_id, UUID) else UUID(str(raw_id))
         )
+        if inserted_id is None:
+            existing = await session.execute(
+                select(FraudScore.id).where(
+                    FraudScore.source_event_id == source_event_id,
+                    FraudScore.bidder_id == bidder_id,
+                    FraudScore.stage == stage,
+                )
+            )
+            existing_id = existing.scalar_one_or_none()
+            inserted_id = (
+                existing_id
+                if existing_id is None or isinstance(existing_id, UUID)
+                else UUID(str(existing_id))
+            )
         return PersistedFraudScore(
             score_id=inserted_id,
             inserted=inserted_id is not None,
@@ -666,7 +739,7 @@ class RealtimeFraudScorer:
             amount_vnd=_decimal_to_positive_vnd(amount),
             event_version=event.aggregate_version,
         )
-        auction_meta, bids, bidder_history, category_peers = await self._load_scoring_context(
+        auction_meta, bids, bidder_history, category_peers = await self.load_scoring_context(
             session,
             auction_id=auction_id,
             bidder_id=bidder_id,
@@ -691,6 +764,7 @@ class RealtimeFraudScorer:
             auction_id=auction_id,
             bidder_id=bidder_id,
             decision=decision,
+            stage=REALTIME_STAGE,
         )
         logger.info(
             "fraud_score_recorded",

@@ -1,4 +1,5 @@
 from functools import lru_cache
+from math import isclose
 from os import getpid
 from pathlib import Path
 from socket import gethostname
@@ -226,6 +227,52 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="AI_FRAUD_MODEL_CARD_PATH",
     )
+    ai_fraud_post_auction_enabled: bool = Field(
+        default=True,
+        validation_alias="AI_FRAUD_POST_AUCTION_ENABLED",
+    )
+    ai_fraud_post_auction_max_bidders: int = Field(
+        default=100,
+        ge=1,
+        le=10000,
+        validation_alias="AI_FRAUD_POST_AUCTION_MAX_BIDDERS",
+    )
+    ai_fraud_shap_timeout_seconds: float = Field(
+        default=5,
+        ge=0.1,
+        le=60,
+        validation_alias="AI_FRAUD_SHAP_TIMEOUT_SECONDS",
+    )
+    ai_fraud_rule_threshold: float = Field(
+        default=2 / 3,
+        ge=0,
+        le=1,
+        validation_alias="AI_FRAUD_RULE_THRESHOLD",
+    )
+    ai_fraud_rule_weight_tendency: float = Field(
+        default=1 / 3,
+        ge=0,
+        le=1,
+        validation_alias="AI_FRAUD_RULE_WEIGHT_TENDENCY",
+    )
+    ai_fraud_rule_weight_bidding_ratio: float = Field(
+        default=1 / 3,
+        ge=0,
+        le=1,
+        validation_alias="AI_FRAUD_RULE_WEIGHT_BIDDING_RATIO",
+    )
+    ai_fraud_rule_weight_winning_ratio: float = Field(
+        default=1 / 3,
+        ge=0,
+        le=1,
+        validation_alias="AI_FRAUD_RULE_WEIGHT_WINNING_RATIO",
+    )
+    ai_fraud_model_threshold_override: float | None = Field(
+        default=None,
+        gt=0,
+        lt=1,
+        validation_alias="AI_FRAUD_MODEL_THRESHOLD_OVERRIDE",
+    )
 
     @field_validator("ai_fraud_model_path", "ai_fraud_model_card_path", mode="before")
     @classmethod
@@ -259,6 +306,17 @@ class Settings(BaseSettings):
     def outbox_backoff_is_bounded(self) -> "Settings":
         if self.ai_outbox_backoff_max_seconds < self.ai_outbox_backoff_min_seconds:
             raise ValueError("AI_OUTBOX_BACKOFF_MAX_SECONDS must not be below minimum")
+        return self
+
+    @model_validator(mode="after")
+    def fraud_rule_weights_are_normalized(self) -> "Settings":
+        total = (
+            self.ai_fraud_rule_weight_tendency
+            + self.ai_fraud_rule_weight_bidding_ratio
+            + self.ai_fraud_rule_weight_winning_ratio
+        )
+        if not isclose(total, 1.0, rel_tol=0, abs_tol=1e-9):
+            raise ValueError("AI fraud rule weights must sum to 1")
         return self
 
     @property
@@ -328,6 +386,14 @@ _ENV_NAMES = {
     "ai_outbox_lease_owner": "AI_OUTBOX_LEASE_OWNER",
     "ai_fraud_model_path": "AI_FRAUD_MODEL_PATH",
     "ai_fraud_model_card_path": "AI_FRAUD_MODEL_CARD_PATH",
+    "ai_fraud_post_auction_enabled": "AI_FRAUD_POST_AUCTION_ENABLED",
+    "ai_fraud_post_auction_max_bidders": "AI_FRAUD_POST_AUCTION_MAX_BIDDERS",
+    "ai_fraud_shap_timeout_seconds": "AI_FRAUD_SHAP_TIMEOUT_SECONDS",
+    "ai_fraud_rule_threshold": "AI_FRAUD_RULE_THRESHOLD",
+    "ai_fraud_rule_weight_tendency": "AI_FRAUD_RULE_WEIGHT_TENDENCY",
+    "ai_fraud_rule_weight_bidding_ratio": "AI_FRAUD_RULE_WEIGHT_BIDDING_RATIO",
+    "ai_fraud_rule_weight_winning_ratio": "AI_FRAUD_RULE_WEIGHT_WINNING_RATIO",
+    "ai_fraud_model_threshold_override": "AI_FRAUD_MODEL_THRESHOLD_OVERRIDE",
 }
 
 

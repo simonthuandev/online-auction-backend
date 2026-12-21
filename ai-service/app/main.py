@@ -11,6 +11,7 @@ from starlette.responses import Response
 
 from app.config import Settings, get_settings
 from app.errors import handle_http_exception, handle_unexpected_exception, handle_validation_error
+from app.fraud.post_auction import register_post_auction_fraud_handlers
 from app.fraud.realtime import register_realtime_fraud_handlers
 from app.logging_config import configure_logging
 from app.messaging.consumer import RabbitMQConsumer
@@ -44,6 +45,10 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         registry = EventHandlerRegistry()
         register_projection_handlers(registry)
         application.state.realtime_fraud_scorer = register_realtime_fraud_handlers(
+            registry,
+            settings,
+        )
+        application.state.post_auction_fraud_scorer = register_post_auction_fraud_handlers(
             registry,
             settings,
         )
