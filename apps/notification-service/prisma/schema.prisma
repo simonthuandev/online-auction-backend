@@ -13,6 +13,7 @@ enum NotificationType {
   AUCTION_WON
   AUCTION_ENDED
   PAYMENT_SUCCESS
+  FRAUD_ALERT
 }
 
 model Notification {

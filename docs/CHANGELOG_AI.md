@@ -44,3 +44,24 @@
   reason selection, bidder-limit configuration, and post-auction score metadata.
 - F17 does not lock accounts or add a Notification consumer or `FRAUD_ALERT`
   enum; those remain owned by F18/P07.
+
+## P07 - Notification FRAUD_ALERT consumer and internal Auth admin recipients
+
+- Added internal route `GET /internal/auth/notification/admin-recipients` to
+  `contracts/openapi/auth.json` and `apps/auth-service` (`x-auth: "internal"`,
+  protected by `INTERNAL_NOTIFICATION_KEY`, excluded from KrakenD), returning
+  only `{ userIds }` of active `ADMIN` users without PII.
+- Added `FRAUD_ALERT` to `Notification.type` in
+  `contracts/openapi/notification.json`, `apps/notification-service/prisma/schema.prisma`,
+  and an additive Prisma migration (`ALTER TYPE "NotificationType" ADD VALUE 'FRAUD_ALERT'`).
+- Added RabbitMQ binding `['ai_exchange', 'fraud.flagged']` to
+  `queue.notification.events` in `libs/common/src/constants/rmq.constant.ts`,
+  added `InternalHttp.adminNotificationRecipients` in
+  `libs/common/src/platform/internal-http.ts`, and added a pre-transaction
+  `prepare` hook with fast-path `ProcessedEvent` dedupe in
+  `libs/common/src/platform/messaging.ts` so internal Auth lookups run outside
+  the 5s Prisma transaction timeout.
+- Implemented `NotificationConsumer` (`prepareFraudFlagged` / `handleFraudFlagged`)
+  and `buildNotificationsFromFraudFlagged` to persist `FRAUD_ALERT` records
+  with `{ caseId }` metadata inside `tx` and emit Socket.IO `/notifications`
+  (plus best-effort email template support when enabled) post-commit.
