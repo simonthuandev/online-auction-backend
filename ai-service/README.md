@@ -28,6 +28,37 @@ profiles. API latency must still be measured at the R16 performance gate.
 Offline validation must pass time-cutoff snapshots for
 candidates, vectors and signals, and reserve the test split for final reporting.
 
+### R15 cold-start, fallback and cache
+
+Use one `RecommendationService(auction_client, product_client, cache)` per
+AI process. R16 can call `await service.for_me(session, user_id, now=now,
+limit=10)` or `await service.similar(session, user_id, source_auction_id,
+now=now, limit=10)` with the authenticated UUID, UTC time, and an ai_db
+session. Results contain immutable items (`auction_id`, `score`) and a
+`source` (`hybrid`, `cold_start`, `content`, or `fallback`). Limits are 1–50.
+
+- Cold-start orders eligible auctions by R13's time-decayed popularity.
+- Hybrid and content rankings with a top score below 0.15, or insufficient
+  personalization signals, use fallback. Fallback prioritizes matching
+  category, earliest end time, and UUID, in that order. Auction REST searches
+  ACTIVE and PENDING separately, including unfiltered pages for old auctions.
+  Missing category IDs are resolved through Product REST when a category is
+  known. A failed Product lookup leaves the category unknown.
+- `RecommendationCache(ttl_seconds=60, max_entries=1024)` uses a monotonic
+  clock and LRU eviction. Keys include user UUID, mode, source auction and
+  limit. Cache hits recheck live Auction detail and bid history before reuse;
+  stale or uncertain results are discarded and recalculated. Empty responses
+  are recomputed on the next request. Cache lifetime is process-local.
+- The existing R14 bid verification is reused, with up to eight concurrent
+  candidate checks. Auction source errors exclude unverifiable candidates.
+  Similar source lookup errors propagate to R16 for 404/503 mapping.
+
+Tests: `python -m pytest tests/test_fallback.py tests/test_recommend_cache.py`.
+Set `AI_TEST_DATABASE_URL` to an isolated `ai_db` for
+`python -m pytest tests/test_fallback_integration.py`, which uses real PostgreSQL
+and simulated Auction/Product HTTP responses. R16 owns HTTP routes and API
+latency measurement.
+
 R13 collects authenticated `view` and `watch` events through `POST /api/events`.
 Send `{auctionId,type,occurredAt}` with a USER access token and an
 `Idempotency-Key` header (1–128 characters). The response is
