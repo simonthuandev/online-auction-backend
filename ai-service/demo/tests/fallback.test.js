@@ -360,19 +360,11 @@ test('loadSimilarRecommendations enriches legacy null categories, filters inelig
     }
     if (url.pathname === `/api/auctions/${AUCTION_USER_BID}/bids`) {
       const page = Number(url.searchParams.get('page') || 1);
-      if (page === 1) {
-        return jsonResponse(200, {
-          items: [{ id: 'bid-1', bidderId: SELLER_A }],
-          total: 2,
-          page: 1,
-          pageSize: 1,
-        });
-      }
+      const items = page === 1
+        ? Array.from({ length: AUCTION_PAGE_SIZE }, (_, i) => makeBid(i, AUCTION_USER_BID))
+        : [makeBid(AUCTION_PAGE_SIZE, AUCTION_USER_BID, USER_ID)];
       return jsonResponse(200, {
-        items: [{ id: 'bid-2', bidderId: USER_ID }],
-        total: 2,
-        page: 2,
-        pageSize: 1,
+        items, total: AUCTION_PAGE_SIZE + 1, page, pageSize: AUCTION_PAGE_SIZE,
       });
     }
     if (url.pathname === `/api/auctions/${AUCTION_BID_ERROR}/bids`) {
@@ -413,14 +405,14 @@ test('confirmUserHasNotBid is fail-closed on malformed bid data or network error
   const { fetchImpl } = createMockFetch(async (url) => {
     if (url.pathname.includes(AUCTION_BID_ERROR)) {
       return jsonResponse(200, {
-        items: [{ id: 'b1', bidderId: 'not-a-uuid' }],
+        items: [makeBid(1, AUCTION_BID_ERROR, 'not-a-uuid')],
         total: 1,
         page: 1,
         pageSize: AUCTION_PAGE_SIZE,
       });
     }
     return jsonResponse(200, {
-      items: [{ id: 'b2', bidderId: SELLER_A }],
+      items: [makeBid(2, AUCTION_ACTIVE_SAME)],
       total: 1,
       page: 1,
       pageSize: AUCTION_PAGE_SIZE,
@@ -603,4 +595,52 @@ test('AI timeout includes slow response body and caps custom budgets at 800ms', 
   assert.equal(result.fallbackUsed, true);
   assert.equal(result.fallbackReason, 'ai_timeout_800ms');
   assert.deepEqual(result.items, []);
+});
+
+function makeBid(index, auctionId = AUCTION_ACTIVE_SAME, bidderId = SELLER_A) {
+  return {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-' + index.toString(16).padStart(12, '0'),
+    auctionId, bidderId, amount: '120000', createdAt: isoOffset(-1),
+  };
+}
+
+test('bid verification rejects truncated pages, duplicates, and wrong auction IDs', async () => {
+  const first = makeBid(1);
+  const invalidPages = [
+    { items: [], total: 2 },
+    { items: [first], total: 2 },
+    { items: [first, { ...first, id: first.id.toUpperCase() }], total: 2 },
+    { items: [makeBid(1, AUCTION_USER_BID)], total: 1 },
+    { items: [{ ...first, id: undefined }], total: 1 },
+    { items: [first], total: 1, pageSize: 1 },
+  ];
+  for (const body of invalidPages) {
+    const client = { listAuctionBids: async () => ({ data: {
+      page: 1, pageSize: AUCTION_PAGE_SIZE, ...body,
+    } }) };
+    assert.equal(await confirmUserHasNotBid(client, AUCTION_ACTIVE_SAME, USER_ID), false);
+  }
+});
+
+test('bid verification requires all pages and rejects case-insensitive bidder matches', async () => {
+  const userId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const firstPage = Array.from({ length: AUCTION_PAGE_SIZE }, (_, i) => makeBid(i));
+  const pages = [];
+  const verify = (lastPage) => confirmUserHasNotBid({
+    listAuctionBids: async (_, { page }) => {
+      pages.push(page);
+      return { data: {
+        page, pageSize: AUCTION_PAGE_SIZE, total: AUCTION_PAGE_SIZE + 1,
+        items: page === 1 ? firstPage : lastPage,
+      } };
+    },
+  }, AUCTION_ACTIVE_SAME, userId);
+  assert.equal(await verify([makeBid(AUCTION_PAGE_SIZE)]), true);
+  assert.deepEqual(pages, [1, 2]);
+  assert.equal(await verify([]), false);
+  assert.equal(await verify([makeBid(AUCTION_PAGE_SIZE, AUCTION_ACTIVE_SAME, userId.toUpperCase())]), false);
+  assert.equal(await verify([firstPage[0]]), false);
+  assert.equal(await confirmUserHasNotBid({
+    listAuctionBids: async () => ({ data: { items: [], total: 0, page: 1, pageSize: AUCTION_PAGE_SIZE } }),
+  }, AUCTION_ACTIVE_SAME, userId), true);
 });

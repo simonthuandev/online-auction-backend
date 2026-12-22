@@ -161,9 +161,11 @@ export async function confirmUserHasNotBid(client, auctionId, currentUserId) {
       if (
         !body ||
         !Array.isArray(rows) ||
-        !Number.isInteger(total) ||
+        !Number.isSafeInteger(total) ||
         total < 0 ||
         body.page !== page ||
+        body.pageSize !== AUCTION_PAGE_SIZE ||
+        rows.length !== Math.min(AUCTION_PAGE_SIZE, total - (page - 1) * AUCTION_PAGE_SIZE) ||
         (expectedTotal !== null && total !== expectedTotal)
       ) {
         return false;
@@ -171,18 +173,22 @@ export async function confirmUserHasNotBid(client, auctionId, currentUserId) {
       expectedTotal = total;
 
       for (const bid of rows) {
-        if (!bid || typeof bid !== 'object' || !isUuid(bid.bidderId)) {
+        if (
+          !bid || typeof bid !== 'object' ||
+          !isUuid(bid.id) || !isUuid(bid.bidderId) || !isUuid(bid.auctionId) ||
+          bid.auctionId.trim().toLowerCase() !== auctionId.trim().toLowerCase() ||
+          bid.bidderId.trim().toLowerCase() === currentUserId.trim().toLowerCase()
+        ) {
           return false;
         }
-        if (bid.bidderId === currentUserId) {
+        const bidId = bid.id.trim().toLowerCase();
+        if (seenBids.has(bidId)) {
           return false;
         }
-        if (typeof bid.id === 'string') {
-          seenBids.add(bid.id);
-        }
+        seenBids.add(bidId);
       }
 
-      if (rows.length === 0 || seenBids.size >= total || page * (body.pageSize || AUCTION_PAGE_SIZE) >= total) {
+      if (seenBids.size === total) {
         return true;
       }
       page += 1;
