@@ -10,6 +10,7 @@ import {
   loadForMeRecommendations,
   loadSimilarRecommendations,
   rankFallbackCandidates,
+  runRestFallback,
   shouldFallbackOnAiError,
 } from '../js/fallback.js';
 
@@ -334,18 +335,10 @@ test('loadSimilarRecommendations enriches legacy null categories, filters inelig
       }
       if (status === 'ACTIVE' && !categoryId) {
         const all = [sourceEcho, legacyNullCat, expiredActive, bidErrorAuction];
-        if (page === 1) {
-          return jsonResponse(200, {
-            items: all.slice(0, 2),
-            total: all.length,
-            page: 1,
-            pageSize: AUCTION_PAGE_SIZE,
-          });
-        }
         return jsonResponse(200, {
-          items: all.slice(2),
+          items: all,
           total: all.length,
-          page: 2,
+          page,
           pageSize: AUCTION_PAGE_SIZE,
         });
       }
@@ -643,4 +636,38 @@ test('bid verification requires all pages and rejects case-insensitive bidder ma
   assert.equal(await confirmUserHasNotBid({
     listAuctionBids: async () => ({ data: { items: [], total: 0, page: 1, pageSize: AUCTION_PAGE_SIZE } }),
   }, AUCTION_ACTIVE_SAME, userId), true);
+});
+
+test('fallback handles UUID casing for ownership, source exclusion, ranking and deduplication', () => {
+  const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const sourceId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const categoryId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const options = { currentUserId: userId.toUpperCase(), nowMs: FIXED_NOW_MS,
+    sourceAuctionId: sourceId.toUpperCase() };
+  assert.equal(isCandidateEligible(makeAuction({ id: sourceId }), options), false);
+  assert.equal(isCandidateEligible(makeAuction({
+    id: AUCTION_ACTIVE_SAME, sellerId: userId,
+  }), options), false);
+  const ranked = rankFallbackCandidates([
+    makeAuction({ id: sourceId, categoryId }),
+    makeAuction({ id: sourceId.toUpperCase(), categoryId }),
+    makeAuction({ id: AUCTION_ACTIVE_SAME, categoryId: CAT_OTHER, endOffsetHours: 1 }),
+  ], categoryId.toUpperCase(), 10);
+  assert.deepEqual(ranked.map((row) => row.auctionId), [sourceId, AUCTION_ACTIVE_SAME]);
+});
+
+test('fallback returns empty when auction listings fail or are incomplete', async () => {
+  const auction = makeAuction({ id: AUCTION_ACTIVE_SAME });
+  let bidCalls = 0;
+  const client = {
+    listAuctions: async ({ status }) => {
+      if (status === 'PENDING') throw new Error('Auction unavailable');
+      return { data: { items: [auction], total: 2, page: 1, pageSize: AUCTION_PAGE_SIZE } };
+    },
+    listAuctionBids: async () => { bidCalls += 1; },
+  };
+  const result = await runRestFallback(client, { currentUserId: USER_ID, now: FIXED_NOW });
+  assert.deepEqual(result.items, []);
+  assert.equal(result.fallbackReason, 'upstream_unavailable');
+  assert.equal(bidCalls, 0);
 });

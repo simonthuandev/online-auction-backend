@@ -5,6 +5,10 @@ export const AUCTION_PAGE_SIZE = 100;
 export const PENDING_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const BID_CHECK_CONCURRENCY = 8;
 
+function normalizeUuid(value) {
+  return isUuid(value) ? value.trim().toLowerCase() : null;
+}
+
 /**
  * Propagate client/auth/permission/not-found responses; fallback only on timeout,
  * network failures, or 5xx upstream errors.
@@ -55,10 +59,10 @@ export function isCandidateEligible(
   ) {
     return false;
   }
-  if (auction.sellerId === currentUserId) {
+  if (!isUuid(currentUserId) || normalizeUuid(auction.sellerId) === normalizeUuid(currentUserId)) {
     return false;
   }
-  if (sourceAuctionId && auction.id === sourceAuctionId) {
+  if (sourceAuctionId && normalizeUuid(auction.id) === normalizeUuid(sourceAuctionId)) {
     return false;
   }
 
@@ -105,10 +109,11 @@ export async function fetchAllAuctionPages(
     if (
       !body ||
       !Array.isArray(rows) ||
-      !Number.isInteger(total) ||
+      !Number.isSafeInteger(total) ||
       total < 0 ||
       body.page !== page ||
       body.pageSize !== AUCTION_PAGE_SIZE ||
+      rows.length !== Math.min(AUCTION_PAGE_SIZE, total - (page - 1) * AUCTION_PAGE_SIZE) ||
       (expectedTotal !== null && total !== expectedTotal)
     ) {
       throw new Error(`Invalid auction listing page (${status}, page ${page})`);
@@ -119,13 +124,15 @@ export async function fetchAllAuctionPages(
       if (!row || typeof row !== 'object' || !isUuid(row.id) || row.status !== status) {
         throw new Error(`Invalid auction row in ${status} listing`);
       }
-      if (!seen.has(row.id)) {
-        seen.add(row.id);
-        items.push(row);
+      const id = normalizeUuid(row.id);
+      if (seen.has(id)) {
+        throw new Error(`Duplicate auction row in ${status} listing`);
       }
+      seen.add(id);
+      items.push(row);
     }
 
-    if (seen.size >= total || rows.length === 0) {
+    if (seen.size === total) {
       return items;
     }
     page += 1;
@@ -176,12 +183,12 @@ export async function confirmUserHasNotBid(client, auctionId, currentUserId) {
         if (
           !bid || typeof bid !== 'object' ||
           !isUuid(bid.id) || !isUuid(bid.bidderId) || !isUuid(bid.auctionId) ||
-          bid.auctionId.trim().toLowerCase() !== auctionId.trim().toLowerCase() ||
-          bid.bidderId.trim().toLowerCase() === currentUserId.trim().toLowerCase()
+          normalizeUuid(bid.auctionId) !== normalizeUuid(auctionId) ||
+          normalizeUuid(bid.bidderId) === normalizeUuid(currentUserId)
         ) {
           return false;
         }
-        const bidId = bid.id.trim().toLowerCase();
+        const bidId = normalizeUuid(bid.id);
         if (seenBids.has(bidId)) {
           return false;
         }
@@ -209,6 +216,7 @@ export async function resolveProductCategoryId(client, productId, categoryCache)
   if (!isUuid(productId)) {
     return null;
   }
+  productId = normalizeUuid(productId);
   if (categoryCache.has(productId)) {
     return categoryCache.get(productId) ?? null;
   }
@@ -219,7 +227,7 @@ export async function resolveProductCategoryId(client, productId, categoryCache)
       product && typeof product === 'object'
         ? product.categoryId ?? product.category?.id ?? null
         : null;
-    const categoryId = isUuid(rawCategoryId) ? rawCategoryId : null;
+    const categoryId = normalizeUuid(rawCategoryId);
     categoryCache.set(productId, categoryId);
     return categoryId;
   } catch {
@@ -254,13 +262,13 @@ async function mapWithConcurrency(items, concurrency, worker) {
 export function rankFallbackCandidates(candidates, targetCategoryId, limit) {
   const unique = new Map();
   for (const item of candidates) {
-    if (item && isUuid(item.id) && !unique.has(item.id)) {
-      unique.set(item.id, item);
+    if (item && isUuid(item.id) && !unique.has(normalizeUuid(item.id))) {
+      unique.set(normalizeUuid(item.id), item);
     }
   }
   const ordered = Array.from(unique.values()).sort((a, b) => {
-    const aMatch = Boolean(targetCategoryId && a.categoryId === targetCategoryId);
-    const bMatch = Boolean(targetCategoryId && b.categoryId === targetCategoryId);
+    const aMatch = Boolean(targetCategoryId && normalizeUuid(a.categoryId) === normalizeUuid(targetCategoryId));
+    const bMatch = Boolean(targetCategoryId && normalizeUuid(b.categoryId) === normalizeUuid(targetCategoryId));
     if (aMatch !== bMatch) {
       return aMatch ? -1 : 1;
     }
@@ -269,7 +277,7 @@ export function rankFallbackCandidates(candidates, targetCategoryId, limit) {
     if (aEnd !== bEnd) {
       return aEnd - bEnd;
     }
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    return normalizeUuid(a.id).localeCompare(normalizeUuid(b.id));
   });
 
   const sliced = ordered.slice(0, Math.max(0, limit));
@@ -336,8 +344,8 @@ export async function runRestFallback(
     if (result.status === 'fulfilled') {
       successfulListings += 1;
       for (const auction of result.value) {
-        if (!merged.has(auction.id)) {
-          merged.set(auction.id, auction);
+        if (!merged.has(normalizeUuid(auction.id))) {
+          merged.set(normalizeUuid(auction.id), auction);
         }
       }
     }
