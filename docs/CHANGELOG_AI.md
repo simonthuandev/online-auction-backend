@@ -75,3 +75,24 @@
   and `buildNotificationsFromFraudFlagged` to persist `FRAUD_ALERT` records
   with `{ caseId }` metadata inside `tx` and emit Socket.IO `/notifications`
   (plus best-effort email template support when enabled) post-commit.
+
+## P08 - Static recommendation and admin fraud demo with client fallback
+
+- Added standalone static web demo under `ai-service/demo/` (`index.html`,
+  `styles.css`, `js/api.js`, `js/fallback.js`, `js/app.js`) served on
+  `http://localhost:3000` via `ai-service/app/demo/` (`python -m app.demo`) or
+  `python3 -m http.server 3000 --directory ai-service/demo`, calling KrakenD
+  without modifying any backend service, contract, or gateway config.
+- Implemented USER workflows: "Dành cho bạn" (`GET /api/recommendations/for-me`),
+  "Phiên tương tự" (`GET /api/auctions/{id}/similar`), and `view`/`watch`
+  event tracking (`POST /api/events` with `Idempotency-Key`), plus an 800 ms
+  `AbortController` client fallback to Auction/Product/Bids REST (`ACTIVE`
+  `ending_soon` and `PENDING` `starting_soon`, category enrichment via
+  `GET /api/products/{id}`, fail-closed `/bids` check, and deterministic
+  ranking).
+- Implemented ADMIN workflows: fraud stats (`GET /api/admin/fraud/cases/stats`),
+  filterable/paginated case table, case inspection and review (`CONFIRMED` /
+  `DISMISSED`), and a `FRAUD_ALERT` notifications shortcut panel
+  (`GET /api/notifications`).
+- Added automated unit tests (`ai-service/demo/tests/fallback.test.js` and
+  `ai-service/tests/test_demo.py`) and updated P08 documentation.
