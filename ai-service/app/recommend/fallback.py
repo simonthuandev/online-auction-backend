@@ -4,8 +4,9 @@ import asyncio
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -237,23 +238,31 @@ class RecommendationService:
         bids: set[UUID],
         source: UUID | None = None,
     ) -> RecommendationResult:
-        async def confirm(item: RecommendationItem) -> bool:
-            if item.auction_id in bids or item.auction_id == source:
-                return False
-            try:
-                live = await self._detail(item.auction_id)
-            except SourceRestError:
-                return False
-            return eligible(live, user, now, bids) and await _confirm_no_bid(
-                self.auction, live.auction_id, user
-            )
+        started = monotonic()
 
-        kept: list[RecommendationItem] = []
+        async def confirm(item: RecommendationItem) -> Candidate | None:
+            if item.auction_id in bids or item.auction_id == source:
+                return None
+            if not await _confirm_no_bid(self.auction, item.auction_id, user):
+                return None
+            try:
+                return await self._detail(item.auction_id)
+            except SourceRestError:
+                return None
+
+        verified: list[tuple[RecommendationItem, Candidate]] = []
         for start in range(0, len(result.items), CONCURRENCY):
             batch = result.items[start : start + CONCURRENCY]
             checks = await asyncio.gather(*(confirm(item) for item in batch))
-            kept.extend(item for item, ok in zip(batch, checks, strict=True) if ok)
-        return RecommendationResult(tuple(kept), result.source)
+            verified.extend(
+                (item, live) for item, live in zip(batch, checks, strict=True) if live is not None
+            )
+        # Even an early batch can expire while later upstream checks are running.
+        final_now = now + timedelta(seconds=monotonic() - started)
+        return RecommendationResult(
+            tuple(item for item, live in verified if eligible(live, user, final_now, bids)),
+            result.source,
+        )
 
     async def _listing(self, status: str, sort: str, category: UUID | None) -> list[Candidate]:
         page = 1
@@ -390,11 +399,16 @@ class RecommendationService:
         self, session: AsyncSession, user: UUID, *, now: datetime, limit: int = 10
     ) -> RecommendationResult:
         _limit(limit)
+        started = monotonic()
+
+        def current_time() -> datetime:
+            return now + timedelta(seconds=monotonic() - started)
+
         key = CacheKey(user, "for_me", limit)
         bids = await self._bid_ids(session, user)
         cached = self.cache.get(key)
         if cached is not None:
-            checked = await self._revalidate(cached, user, now, bids)
+            checked = await self._revalidate(cached, user, current_time(), bids)
             if checked.items and checked == cached:
                 return checked
             self.cache.discard(key)
@@ -402,6 +416,7 @@ class RecommendationService:
         if not any(signal.user_id == user for signal in signals):
             candidates = await self._candidates(user, now, bids, None)
             result = rank_cold_start(candidates, signals, now, limit)
+            result = await self._revalidate(result, user, current_time(), bids)
         else:
             ranked = await rank_from_db(session, user, self.auction, now=now, limit=limit)
             hybrid = RecommendationResult(
@@ -412,13 +427,14 @@ class RecommendationService:
                 and ranked[0].score >= MIN_SCORE
                 and any(row.content > 0 or row.collaborative > 0 or row.price > 0 for row in ranked)
             ):
-                result = await self._revalidate(hybrid, user, now, bids)
+                result = await self._revalidate(hybrid, user, current_time(), bids)
             else:
                 result = RecommendationResult((), "hybrid")
             if not result.items or result.items[0].score < MIN_SCORE:
                 category = await self._preferred_category(session, user, signals, now)
                 candidates = await self._candidates(user, now, bids, category)
                 result = rank_fallback(candidates, category, limit)
+                result = await self._revalidate(result, user, current_time(), bids)
         if result.items:
             self.cache.put(key, result)
         return result
@@ -427,13 +443,18 @@ class RecommendationService:
         self, session: AsyncSession, user: UUID, source: UUID, *, now: datetime, limit: int = 10
     ) -> RecommendationResult:
         _limit(limit)
+        started = monotonic()
+
+        def current_time() -> datetime:
+            return now + timedelta(seconds=monotonic() - started)
+
         # Source lookup must precede cache lookup to preserve the 404/503 contract for R16.
         origin = await self._category(await self._detail(source))
         key = CacheKey(user, "similar", limit, source)
         bids = await self._bid_ids(session, user)
         cached = self.cache.get(key)
         if cached is not None:
-            checked = await self._revalidate(cached, user, now, bids, source)
+            checked = await self._revalidate(cached, user, current_time(), bids, source)
             if checked.items and checked == cached:
                 return checked
             self.cache.discard(key)
@@ -454,6 +475,11 @@ class RecommendationService:
             )
         else:
             result = rank_fallback(candidates, origin.category_id, limit)
+        result = await self._revalidate(result, user, current_time(), bids, source)
+        # A rejected high-score candidate may leave only low-confidence content results.
+        if result.source == "content" and (not result.items or result.items[0].score < MIN_SCORE):
+            fallback = rank_fallback(candidates, origin.category_id, limit)
+            result = await self._revalidate(fallback, user, current_time(), bids, source)
         if result.items:
             self.cache.put(key, result)
         return result

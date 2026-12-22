@@ -204,9 +204,7 @@ class FraudCaseRepository:
                         raise RuntimeError("FRAUD_CASE_DETAIL_UNAVAILABLE")
                     return FraudReviewResult(outcome="updated", detail=detail)
 
-                existing = await session.scalar(
-                    select(FraudCase).where(FraudCase.id == case_id)
-                )
+                existing = await session.scalar(select(FraudCase).where(FraudCase.id == case_id))
                 if existing is None:
                     return FraudReviewResult(outcome="not_found")
                 if (
