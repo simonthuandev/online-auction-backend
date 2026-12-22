@@ -120,6 +120,24 @@ The caller should propagate 401/403 for login/permission handling and 400 for
 input errors. The 800 ms deadline is a client-side fallback budget. Actual
 gateway latency is measured separately in the performance task.
 
+#### Static recommendation & admin demo (P08)
+
+`ai-service/demo/` provides a standalone static HTML/CSS/Vanilla ES Module web
+app aligned with the P08 caller fallback guide above:
+
+- Serve locally via `cd ai-service && python3 -m app.demo --port 3000` (or
+  `python3 -m http.server 3000 --directory ai-service/demo`), talking only to the
+  KrakenD gateway (`http://localhost:8080` by default).
+- **USER tab:** "Dành cho bạn" (`/api/recommendations/for-me`), "Phiên tương tự"
+  (`/api/auctions/{id}/similar`), "Gửi `view` / `watch`" (`POST /api/events`),
+  and an optional outage simulator that triggers the 800 ms Auction/Product/Bids
+  REST fallback.
+- **ADMIN tab:** Fraud summary stats, filtered/paginated case table,
+  `FRAUD_ALERT` notification shortcut panel (`GET /api/notifications`), and
+  case detail review (`CONFIRMED` / `DISMISSED`).
+- Verify with `node --test ai-service/demo/tests/fallback.test.js` and
+  `python -m pytest tests/test_demo.py`. See [demo/README.md](demo/README.md).
+
 Run `python -m pytest tests/test_recommend_routes.py` for direct JWT/parameter
 checks. With `AI_TEST_DATABASE_URL` set to an isolated ai_db,
 `python -m pytest tests/test_recommend_routes_integration.py` checks actual
@@ -963,8 +981,9 @@ app/
   fraud/                  UCI EDA, shared 9-feature extractor, E1 LR trainer (F11-F13); runtime scoring in F15/F17/F18
   recommend/              Product vectors, content ranking, and future recommendation work
   simulate/               Reproducible recommendation (R11) and fraud (F14) simulators
-  demo/                   Reserved for P08
+  demo/                   P08 standalone demo static HTTP server (app.demo)
   models/                 Reserved for service-owned models
+demo/                     P08 standalone static HTML/JS demo UI and JS fallback tests
 tests/                    Unit tests and opt-in database integration tests
 ```
 
