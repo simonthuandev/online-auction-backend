@@ -148,6 +148,7 @@ export async function requestJson(
 
   const startedAt = Date.now();
   let response;
+  let rawText;
   try {
     response = await fetchImpl(url, {
       method,
@@ -155,9 +156,10 @@ export async function requestJson(
       body: body !== undefined ? JSON.stringify(body) : undefined,
       ...(controller ? { signal: controller.signal } : {}),
     });
+    rawText = await response.text();
   } catch (err) {
     const durationMs = Date.now() - startedAt;
-    if (err && err.name === 'AbortError') {
+    if (controller?.signal.aborted || err?.name === 'AbortError') {
       throw new ApiError({
         status: 0,
         code: 'TIMEOUT',
@@ -183,7 +185,6 @@ export async function requestJson(
       ? response.headers.get('x-request-id')
       : null;
 
-  const rawText = await response.text();
   let parsed = null;
   if (rawText) {
     try {
@@ -243,6 +244,10 @@ export function createGatewayClient({
   aiTimeoutMs = 800,
   onLog = null,
 } = {}) {
+  const boundedAiTimeout = (value) => Number.isFinite(value) && value > 0
+    ? Math.min(value, 800)
+    : 800;
+  aiTimeoutMs = boundedAiTimeout(aiTimeoutMs);
   const normalizedBase = String(baseUrl).replace(/\/+$/, '');
 
   async function call(path, options = {}) {
@@ -349,7 +354,7 @@ export function createGatewayClient({
       return call(`/api/recommendations/for-me?${params.toString()}`, {
         method: 'GET',
         token,
-        timeoutMs,
+        timeoutMs: boundedAiTimeout(timeoutMs),
       });
     },
 
@@ -371,7 +376,7 @@ export function createGatewayClient({
         {
           method: 'GET',
           token,
-          timeoutMs,
+          timeoutMs: boundedAiTimeout(timeoutMs),
         },
       );
     },

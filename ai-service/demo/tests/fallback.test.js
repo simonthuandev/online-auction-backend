@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createServer } from 'node:http';
 
 import { ApiError, createGatewayClient } from '../js/api.js';
 import {
@@ -566,4 +567,40 @@ test('Admin fraud and notification client methods handle stats, cases, trimmed r
       }),
     (err) => err instanceof ApiError && err.status === 400,
   );
+});
+
+test('AI timeout includes slow response body and caps custom budgets at 800ms', async (t) => {
+  const server = createServer((req, res) => {
+    if (req.url.startsWith('/api/recommendations/') || req.url.includes('/similar?')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.flushHeaders();
+      const timer = setTimeout(() => res.end('{"items":[],"source":"hybrid"}'), 1500);
+      res.on('close', () => clearTimeout(timer));
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ items: [], total: 0, page: 1, pageSize: AUCTION_PAGE_SIZE }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const client = createGatewayClient({
+    baseUrl: 'http://127.0.0.1:' + server.address().port,
+    aiTimeoutMs: 5000,
+  });
+  assert.equal(client.aiTimeoutMs, 800);
+  const [result] = await Promise.all([
+    loadForMeRecommendations(client, {
+      token: 'user-jwt', currentUserId: USER_ID, timeoutMs: 5000, now: FIXED_NOW,
+    }),
+    assert.rejects(
+      client.getSimilarFromAi('user-jwt', SOURCE_AUCTION, { timeoutMs: 5000 }),
+      (error) => error.isTimeout && error.message.includes('800ms'),
+    ),
+  ]);
+  assert.equal(result.fallbackUsed, true);
+  assert.equal(result.fallbackReason, 'ai_timeout_800ms');
+  assert.deepEqual(result.items, []);
 });

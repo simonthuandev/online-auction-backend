@@ -104,7 +104,7 @@ function getClient() {
   const timeoutValue = Number.parseInt(el.recTimeoutMs.value, 10);
   const aiTimeoutMs =
     Number.isFinite(timeoutValue) && timeoutValue >= 100
-      ? timeoutValue
+      ? Math.min(timeoutValue, DEFAULT_AI_TIMEOUT_MS)
       : DEFAULT_AI_TIMEOUT_MS;
   return createGatewayClient({
     baseUrl: rawUrl,
@@ -380,7 +380,7 @@ function getRecommendationOptions() {
   const rawTimeout = Number.parseInt(el.recTimeoutMs.value, 10);
   const timeoutMs =
     Number.isFinite(rawTimeout) && rawTimeout >= 100
-      ? rawTimeout
+      ? Math.min(rawTimeout, DEFAULT_AI_TIMEOUT_MS)
       : DEFAULT_AI_TIMEOUT_MS;
   el.recTimeoutMs.value = String(timeoutMs);
 
