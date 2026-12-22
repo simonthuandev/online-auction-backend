@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Online Auction · AI Recommendation &amp; Fraud Demo (P08)</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div>
+          <p class="eyebrow">Online Auction Platform · P08 Static Demo</p>
+          <h1>AI Gợi ý Phiên Đấu Giá &amp; Duyệt Cảnh Báo Gian Lận</h1>
+        </div>
+        <div class="principal-pill" id="principalPill">
+          <span class="badge badge-muted" id="principalRole">Chưa đăng nhập</span>
+          <span class="mono" id="principalSub">Chỉ dùng JWT sub từ /api/auth/me</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="container layout">
+      <!-- Auth & Gateway Configuration -->
+      <section class="card auth-card" aria-labelledby="authHeading">
+        <div class="card-header">
+          <h2 id="authHeading">1. Kết nối Gateway &amp; Đăng nhập</h2>
+          <span class="hint">
+            Đọc mật khẩu tài khoản seed từ biến <code>SEED_PASSWORD</code> trong file <code>.env</code>.
+          </span>
+        </div>
+
+        <div class="auth-grid">
+          <form id="loginForm" class="form-row" autocomplete="off">
+            <label class="field">
+              <span>Gateway URL (KrakenD)</span>
+              <input id="gatewayUrl" type="url" value="http://localhost:8080" required />
+            </label>
+            <label class="field">
+              <span>Email</span>
+              <input
+                id="loginEmail"
+                type="email"
+                placeholder="bidder@auction.test hoặc admin@auction.test"
+                required
+              />
+            </label>
+            <label class="field">
+              <span>Mật khẩu</span>
+              <input
+                id="loginPassword"
+                type="password"
+                placeholder="Nhập SEED_PASSWORD từ .env"
+                required
+              />
+            </label>
+            <div class="field-actions">
+              <button type="submit" class="btn btn-primary" id="loginBtn">Đăng nhập</button>
+              <button type="button" class="btn btn-ghost" id="logoutBtn" hidden>Đăng xuất</button>
+            </div>
+          </form>
+
+          <form id="tokenForm" class="form-row token-row" autocomplete="off">
+            <label class="field field-grow">
+              <span>Hoặc dán Access Token (RS256)</span>
+              <input
+                id="manualTokenInput"
+                type="password"
+                placeholder="eyJhbGciOiJSUzI1NiIs..."
+              />
+            </label>
+            <div class="field-actions">
+              <button type="submit" class="btn btn-secondary">Nạp Token</button>
+            </div>
+          </form>
+        </div>
+        <div id="authFeedback" class="feedback" hidden></div>
+      </section>
+
+      <!-- Tabs -->
+      <nav class="tabs" aria-label="Phân hệ demo">
+        <button
+          type="button"
+          class="tab-btn is-active"
+          id="tabRecommendBtn"
+          data-tab="recommend"
+        >
+          Gợi ý &amp; Tương tác (USER)
+        </button>
+        <button type="button" class="tab-btn" id="tabAdminBtn" data-tab="admin">
+          Admin Duyệt Cảnh Báo (ADMIN)
+        </button>
+      </nav>
+
+      <!-- TAB 1: RECOMMENDATIONS & INTERACTIONS -->
+      <section id="tabRecommend" class="tab-panel">
+        <section class="card controls-card">
+          <div class="card-header">
+            <h2>Cấu hình Gợi ý &amp; Fallback 800ms</h2>
+            <span class="hint">
+              Khi AI quá 800ms / lỗi 5xx / tắt container <code>ai-service</code>, client tự chuyển sang Auction &amp; Product REST.
+            </span>
+          </div>
+          <div class="controls-grid">
+            <label class="field">
+              <span>Số lượng (limit 1–50)</span>
+              <input id="recLimit" type="number" min="1" max="50" value="10" />
+            </label>
+            <label class="field">
+              <span>Ngân sách chờ AI (ms)</span>
+              <input id="recTimeoutMs" type="number" min="100" max="5000" step="50" value="800" />
+            </label>
+            <label class="field">
+              <span>Danh mục ưu tiên (fallback for-me)</span>
+              <input
+                id="preferredCategoryInput"
+                type="text"
+                placeholder="Tự cập nhật khi view/watch hoặc nhập UUID"
+              />
+            </label>
+            <label class="checkbox-field">
+              <input id="simulateAiOutage" type="checkbox" />
+              <span>Mô phỏng AI lỗi / timeout (test fallback ngay)</span>
+            </label>
+          </div>
+        </section>
+
+        <div class="two-col">
+          <!-- For Me -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2>Dành cho bạn</h2>
+                <p class="subtitle">GET /api/recommendations/for-me</p>
+              </div>
+              <div class="header-actions">
+                <span class="badge badge-muted" id="forMeSourceBadge">Chưa tải</span>
+                <button type="button" class="btn btn-primary" id="loadForMeBtn">Tải gợi ý</button>
+              </div>
+            </div>
+            <div id="forMeBanner" class="feedback" hidden></div>
+            <div id="forMeList" class="card-list">
+              <p class="empty-state">Đăng nhập tài khoản <code>USER</code> và bấm "Tải gợi ý".</p>
+            </div>
+          </section>
+
+          <!-- Similar Auctions -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2>Phiên tương tự</h2>
+                <p class="subtitle">GET /api/auctions/{id}/similar</p>
+              </div>
+              <div class="header-actions">
+                <span class="badge badge-muted" id="similarSourceBadge">Chưa tải</span>
+                <button type="button" class="btn btn-secondary" id="refreshCatalogBtn">
+                  Nạp DS phiên mở
+                </button>
+              </div>
+            </div>
+
+            <form id="similarForm" class="stack-form">
+              <label class="field">
+                <span>Chọn phiên đang mở (ACTIVE / PENDING)</span>
+                <select id="similarAuctionSelect">
+                  <option value="">-- Chọn từ danh sách hoặc nhập UUID bên dưới --</option>
+                </select>
+              </label>
+              <div class="inline-form">
+                <label class="field field-grow">
+                  <span>Source Auction UUID</span>
+                  <input
+                    id="similarAuctionIdInput"
+                    type="text"
+                    placeholder="UUID phiên nguồn (thử UUID lạ để test 404)"
+                    required
+                  />
+                </label>
+                <button type="submit" class="btn btn-primary" id="loadSimilarBtn">
+                  Tìm tương tự
+                </button>
+              </div>
+            </form>
+
+            <div id="similarSourceSummary" class="source-summary" hidden></div>
+            <div id="similarBanner" class="feedback" hidden></div>
+            <div id="similarList" class="card-list">
+              <p class="empty-state">Chọn một phiên nguồn để xem các phiên tương tự.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Send view/watch Event -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Gửi tương tác View / Watch</h2>
+              <p class="subtitle">POST /api/events · Yêu cầu USER JWT &amp; Idempotency-Key</p>
+            </div>
+          </div>
+
+          <form id="eventForm" class="event-grid" autocomplete="off">
+            <label class="field">
+              <span>Auction UUID</span>
+              <input
+                id="eventAuctionId"
+                type="text"
+                placeholder="UUID phiên đấu giá"
+                required
+              />
+            </label>
+            <label class="field">
+              <span>Loại tương tác</span>
+              <select id="eventType">
+                <option value="view">view (trọng số 1)</option>
+                <option value="watch">watch (trọng số 2)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Idempotency-Key (giữ nguyên để test replay 202 / đổi body 409)</span>
+              <div class="inline-form">
+                <input id="eventIdempotencyKey" type="text" maxlength="128" required />
+                <button type="button" class="btn btn-ghost" id="regenIdempKeyBtn">
+                  Sinh key mới
+                </button>
+              </div>
+            </label>
+            <div class="field-actions">
+              <button type="submit" class="btn btn-primary" id="sendEventBtn">Gửi sự kiện</button>
+            </div>
+          </form>
+          <div id="eventFeedback" class="feedback" hidden></div>
+        </section>
+      </section>
+
+      <!-- TAB 2: ADMIN FRAUD CASES & NOTIFICATIONS -->
+      <section id="tabAdmin" class="tab-panel" hidden>
+        <div class="notice notice-info">
+          <strong>Quy tắc D01:</strong> Duyệt case chỉ cập nhật trạng thái kiểm duyệt (<code>CONFIRMED</code> / <code>DISMISSED</code>) trong <code>ai_db</code>;
+          <strong>không</strong> tự động khóa tài khoản hay tác động trực tiếp sang <code>auth_db</code>.
+        </div>
+
+        <!-- Stats -->
+        <section class="stats-grid" aria-label="Thống kê cảnh báo gian lận">
+          <div class="stat-card">
+            <span class="stat-label">Chờ duyệt (PENDING)</span>
+            <strong class="stat-value" id="statPending">-</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Đã xác nhận (CONFIRMED)</span>
+            <strong class="stat-value stat-danger" id="statConfirmed">-</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Đã bác bỏ (DISMISSED)</span>
+            <strong class="stat-value stat-ok" id="statDismissed">-</strong>
+          </div>
+          <div class="stat-card stat-actions">
+            <button type="button" class="btn btn-primary" id="refreshAdminBtn">
+              Làm mới dữ liệu Admin
+            </button>
+          </div>
+        </section>
+
+        <div id="adminBanner" class="feedback" hidden></div>
+
+        <div class="two-col admin-cols">
+          <!-- Left column: Case list + FRAUD_ALERT notifications -->
+          <div class="stack-col">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Danh sách Fraud Cases</h2>
+                  <p class="subtitle">GET /api/admin/fraud/cases</p>
+                </div>
+                <div class="inline-form">
+                  <select id="fraudStatusFilter" aria-label="Lọc trạng thái case">
+                    <option value="">Tất cả trạng thái</option>
+                    <option value="PENDING">PENDING</option>
+                    <option value="CONFIRMED">CONFIRMED</option>
+                    <option value="DISMISSED">DISMISSED</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Case ID</th>
+                      <th>Trạng thái</th>
+                      <th>Score</th>
+                      <th>Model</th>
+                      <th>Thời gian</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="fraudCaseTableBody">
+                    <tr>
+                      <td colspan="6" class="empty-state">
+                        Đăng nhập bằng tài khoản <code>ADMIN</code> để tải danh sách case.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="pagination-bar">
+                <button type="button" class="btn btn-ghost" id="fraudPrevPageBtn" disabled>
+                  Trang trước
+                </button>
+                <span id="fraudPageInfo" class="hint">Trang 1</span>
+                <button type="button" class="btn btn-ghost" id="fraudNextPageBtn" disabled>
+                  Trang sau
+                </button>
+              </div>
+            </section>
+
+            <!-- Compact FRAUD_ALERT Notifications panel -->
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Thông báo FRAUD_ALERT (từ Notification Service)</h2>
+                  <p class="subtitle">GET /api/notifications · Bấm caseId để mở chi tiết</p>
+                </div>
+                <button type="button" class="btn btn-secondary" id="refreshNotifBtn">
+                  Tải thông báo
+                </button>
+              </div>
+              <div id="fraudAlertList" class="card-list">
+                <p class="empty-state">Chưa có thông báo FRAUD_ALERT.</p>
+              </div>
+            </section>
+          </div>
+
+          <!-- Right column: Case detail & review form -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2>Chi tiết &amp; Duyệt Case</h2>
+                <p class="subtitle">GET / PATCH /api/admin/fraud/cases/{id}</p>
+              </div>
+              <span class="badge badge-muted" id="caseDetailStatusBadge">Chưa chọn</span>
+            </div>
+
+            <div id="caseDetailEmpty" class="empty-state">
+              Chọn một case từ bảng bên trái hoặc từ danh sách thông báo <code>FRAUD_ALERT</code>.
+            </div>
+
+            <div id="caseDetailContent" hidden>
+              <dl class="detail-kv" id="caseDetailMeta"></dl>
+
+              <h3>Lý do chính (tối đa 3)</h3>
+              <ul class="reasons-list" id="caseReasonsList"></ul>
+
+              <h3>9 Đặc trưng Runtime (F10)</h3>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Đặc trưng</th>
+                      <th>Giá trị</th>
+                    </tr>
+                  </thead>
+                  <tbody id="caseFeaturesBody"></tbody>
+                </table>
+              </div>
+
+              <h3>Quyết định kiểm duyệt</h3>
+              <form id="reviewCaseForm" class="stack-form">
+                <label class="field">
+                  <span>Trạng thái duyệt</span>
+                  <select id="reviewStatusSelect" required>
+                    <option value="CONFIRMED">CONFIRMED (Xác nhận gian lận)</option>
+                    <option value="DISMISSED">DISMISSED (Bác bỏ cảnh báo)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Ghi chú kiểm duyệt (1–500 ký tự, không nhập PII)</span>
+                  <textarea
+                    id="reviewNoteInput"
+                    rows="3"
+                    maxlength="500"
+                    placeholder="Ví dụ: Đã đối chiếu lịch sử bid bất thường cùng seller."
+                    required
+                  ></textarea>
+                  <span class="hint" id="reviewNoteCounter">0 / 500 ký tự</span>
+                </label>
+                <button type="submit" class="btn btn-primary" id="submitReviewBtn">
+                  Gửi quyết định duyệt
+                </button>
+              </form>
+              <div id="reviewFeedback" class="feedback" hidden></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Request & Fallback Log -->
+      <section class="card log-card">
+        <div class="card-header">
+          <div>
+            <h2>Nhật ký Request &amp; Fallback</h2>
+            <p class="subtitle">Hiển thị endpoint, HTTP status, thời gian xử lý (ms) và X-Request-Id</p>
+          </div>
+          <button type="button" class="btn btn-ghost" id="clearLogBtn">Xóa log</button>
+        </div>
+        <div id="activityLog" class="log-list">
+          <p class="empty-state">Chưa có request nào.</p>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
