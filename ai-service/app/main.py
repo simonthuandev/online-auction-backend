@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
@@ -19,6 +20,9 @@ from app.messaging.registry import EventHandlerRegistry
 from app.messaging.relay import OutboxRelay
 from app.projections.handlers import register_projection_handlers
 from app.projections.maintenance import ProjectionMaintenance
+from app.projections.rest_client import AuctionRestClient, ProductRestClient
+from app.recommend.fallback import RecommendationService
+from app.recommend.routes import router as recommendation_router
 from app.routers.events import router as events_router
 from app.routers.health import router as health_router
 
@@ -58,16 +62,33 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         application.state.relay = relay
         maintenance = ProjectionMaintenance(settings)
         application.state.projection_maintenance = maintenance
-        await maintenance.start()
-        await consumer.start()
-        await relay.start()
-        logger.info("service_started", extra={"service": settings.service_name})
-        try:
-            yield
-        finally:
-            await relay.stop()
-            await consumer.stop()
-            await maintenance.stop()
+        async with httpx.AsyncClient(timeout=settings.ai_source_timeout_seconds) as http:
+            application.state.recommendation_service = RecommendationService(
+                AuctionRestClient(
+                    settings.auction_service_url,
+                    timeout_seconds=settings.ai_source_timeout_seconds,
+                    retry_count=settings.ai_source_retry_count,
+                    retry_backoff_seconds=settings.ai_source_retry_backoff_seconds,
+                    client=http,
+                ),
+                ProductRestClient(
+                    settings.product_service_url,
+                    timeout_seconds=settings.ai_source_timeout_seconds,
+                    retry_count=settings.ai_source_retry_count,
+                    retry_backoff_seconds=settings.ai_source_retry_backoff_seconds,
+                    client=http,
+                ),
+            )
+            await maintenance.start()
+            await consumer.start()
+            await relay.start()
+            logger.info("service_started", extra={"service": settings.service_name})
+            try:
+                yield
+            finally:
+                await relay.stop()
+                await consumer.stop()
+                await maintenance.stop()
 
     application = FastAPI(
         title="AI Service",
@@ -76,6 +97,7 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
     )
     application.include_router(health_router)
     application.include_router(events_router)
+    application.include_router(recommendation_router)
     application.add_exception_handler(HTTPException, handle_http_exception)
     application.add_exception_handler(RequestValidationError, handle_validation_error)
     application.add_exception_handler(Exception, handle_unexpected_exception)

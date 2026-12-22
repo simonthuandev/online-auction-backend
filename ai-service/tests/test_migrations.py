@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.migrate import ALEMBIC_INI, create_alembic_config, upgrade
 
-FRAUD_CASE_REVISION = "0008_fraud_case"
+LATEST_REVISION = "0009_recommendation_log"
 
 
 def _copy_migrations(destination: Path) -> Path:
@@ -33,7 +33,7 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
     try:
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [(FRAUD_CASE_REVISION,)]
+        assert rows == [(LATEST_REVISION,)]
         assert inspect(engine).get_table_names() == [
             "AuctionProjection",
             "BidProjection",
@@ -44,6 +44,7 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
             "OutboxEvent",
             "ProcessedEvent",
             "ProductVector",
+            "RecommendationLog",
             "UserProfile",
             "alembic_version",
         ]
@@ -127,6 +128,17 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
             "createdAt",
             "updatedAt",
         } == set(fraud_case_columns)
+        assert {column["name"] for column in inspect(engine).get_columns("RecommendationLog")} == {
+            "id",
+            "requestId",
+            "userId",
+            "kind",
+            "sourceAuctionId",
+            "requestedLimit",
+            "source",
+            "items",
+            "createdAt",
+        }
     finally:
         engine.dispose()
 
@@ -148,9 +160,7 @@ def test_upgrade_from_either_branch_preserves_data(tmp_path: Path, previous_head
         upgrade(database_url)
         upgrade(database_url)
         with engine.connect() as connection:
-            assert MigrationContext.configure(connection).get_current_heads() == (
-                FRAUD_CASE_REVISION,
-            )
+            assert MigrationContext.configure(connection).get_current_heads() == (LATEST_REVISION,)
             assert connection.scalar(text('SELECT COUNT(*) FROM "ProductVector"')) == 1
         assert {
             "OutboxEvent",
@@ -166,11 +176,11 @@ def test_upgrade_from_either_branch_preserves_data(tmp_path: Path, previous_head
 def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) -> None:
     migrations_path = tmp_path / "migrations"
     config_path = _copy_migrations(tmp_path)
-    failing = migrations_path / "versions" / "0009_failing.py"
+    failing = migrations_path / "versions" / "0010_failing.py"
     failing.write_text(
         "from alembic import op\n"
-        "revision = '0008_failing'\n"
-        f"down_revision = '{FRAUD_CASE_REVISION}'\n"
+        "revision = '0010_failing'\n"
+        f"down_revision = '{LATEST_REVISION}'\n"
         "branch_labels = None\n"
         "depends_on = None\n"
         "def upgrade():\n"
@@ -196,6 +206,6 @@ def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) ->
         assert "rollback_probe" not in inspector.get_table_names()
         with engine.connect() as connection:
             rows = connection.execute(text('SELECT version_num FROM "alembic_version"')).all()
-        assert rows == [(FRAUD_CASE_REVISION,)]
+        assert rows == [(LATEST_REVISION,)]
     finally:
         engine.dispose()

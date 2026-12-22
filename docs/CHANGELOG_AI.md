@@ -1,5 +1,15 @@
 # AI platform changelog
 
+## R16 - Recommendation API and exposure log
+
+- Implemented the USER-protected recommendation routes for-me and similar
+  using R14/R15, with 1–50 limits and the D01 error envelope.
+- Added `RecommendationLog` in ai_db for successful response lists, including
+  cache hits and empty results. The log records UUIDs, scores, source, and time.
+- Recheck current auction metadata and eligibility before returning shortlists.
+- Marked both AI OpenAPI operations implemented and documented the P08 caller
+  fallback flow with its 800 ms deadline.
+
 ## P05 - Transactional outbox and fraud contract
 
 - Added `contracts/events/fraud.flagged.v1.json` for event
