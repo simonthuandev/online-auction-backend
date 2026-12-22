@@ -1,0 +1,41 @@
+{
+  "commit_hash": "7209204f4b190544aec067dd0e11b15e5caa8933",
+  "dataset_sha256": "f76ed5d0223a7f1a36a80bedcccc2beff080e27fd6873cab0ea74253730600db",
+  "excluded_columns": [
+    "Record_ID",
+    "Auction_ID",
+    "Bidder_ID",
+    "Class"
+  ],
+  "feature_modes": [
+    "full",
+    "runtime"
+  ],
+  "feature_names": [
+    "bidder_tendency",
+    "bidding_ratio",
+    "successive_outbidding",
+    "last_bidding",
+    "auction_bids",
+    "auction_starting_price",
+    "early_bidding",
+    "winning_ratio",
+    "auction_duration"
+  ],
+  "group_key": "Auction_ID",
+  "inner_n_splits": 3,
+  "library_versions": {
+    "joblib": "1.4.2",
+    "lightgbm": "4.6.0",
+    "numpy": "2.2.4",
+    "python": "3.13.6",
+    "scikit_learn": "1.6.1",
+    "shap": "0.48.0"
+  },
+  "n_estimators": 300,
+  "n_splits": 5,
+  "seed": 42,
+  "split_fingerprint_sha256": "0b5bb04f14b812b623377860233ce9011f0f96dd524f8be5b291909adcabfd06",
+  "split_strategy": "GroupKFold",
+  "threshold_strategy": "validation_max_f1"
+}

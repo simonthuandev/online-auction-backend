@@ -1,4 +1,13 @@
-experiment,model,modelVersion,pr_auc,roc_auc,precision,recall,f1,threshold
-E1,logistic_regression,e1-lr-uci-v1,0.947755,0.995712,0.845088,0.994074,0.913547,0.500000
-E2,random_forest,rf-3e24ffb-f23a8d4e33c2,0.996924,0.999517,0.993985,0.979259,0.986567,0.580000
-E3,lightgbm,lgbm-3e24ffb-fa619d1d6b9f,0.995555,0.997684,0.994030,0.986667,0.990335,0.964126
+feature_mode,metric,model_a,model_b,mean_difference,fold_std,conclusion
+full,pr_auc,E1,E2,-0.0464791211285,0.0282163237357,E2 better
+full,pr_auc,E1,E3,-0.0478211999643,0.0288695242699,E3 better
+full,pr_auc,E2,E3,-0.00134207883581,0.000734348125715,E3 better
+full,f1,E1,E2,-0.0669015749914,0.0115293002415,E2 better
+full,f1,E1,E3,-0.0704086622296,0.00942016097275,E3 better
+full,f1,E2,E3,-0.00350708723823,0.0096548937527,not distinguishable
+runtime,pr_auc,E1,E2,-0.0154517023643,0.0432916325167,not distinguishable
+runtime,pr_auc,E1,E3,-0.017484131321,0.0286541912003,not distinguishable
+runtime,pr_auc,E2,E3,-0.00203242895663,0.0201841284527,not distinguishable
+runtime,f1,E1,E2,-0.0181170409967,0.0136146077094,E2 better
+runtime,f1,E1,E3,-0.0131982370286,0.0174500679642,not distinguishable
+runtime,f1,E2,E3,0.00491880396817,0.0164873411519,not distinguishable
