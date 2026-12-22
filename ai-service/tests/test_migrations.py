@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.migrate import ALEMBIC_INI, create_alembic_config, upgrade
 
-LATEST_REVISION = "0009_recommendation_log"
+LATEST_REVISION = "0010_merge_ai_heads"
 
 
 def _copy_migrations(destination: Path) -> Path:
@@ -139,11 +139,33 @@ def test_upgrade_is_idempotent_and_creates_ai_tables(tmp_path: Path) -> None:
             "items",
             "createdAt",
         }
+        fraud_case_checks = {
+            check["name"] for check in inspect(engine).get_check_constraints("FraudCase")
+        }
+        assert {
+            "FraudCase_status_check",
+            "FraudCase_score_check",
+            "FraudCase_review_consistency_check",
+            "FraudCase_note_length_check",
+        } <= fraud_case_checks
+        fraud_case_indexes = {
+            index["name"]: index for index in inspect(engine).get_indexes("FraudCase")
+        }
+        assert "FraudCase_created_id_idx" in fraud_case_indexes
+        assert "FraudCase_status_created_id_idx" in fraud_case_indexes
     finally:
         engine.dispose()
 
 
-@pytest.mark.parametrize("previous_head", ["0005_outbox_event", "0006_fraud_score"])
+@pytest.mark.parametrize(
+    "previous_head",
+    [
+        "0005_outbox_event",
+        "0006_fraud_score",
+        "0009_fraud_case_review",
+        "0009_recommendation_log",
+    ],
+)
 def test_upgrade_from_either_branch_preserves_data(tmp_path: Path, previous_head: str) -> None:
     database_url = f"sqlite:///{(tmp_path / 'existing.sqlite').as_posix()}"
     command.upgrade(create_alembic_config(database_url), previous_head)
@@ -157,16 +179,46 @@ def test_upgrade_from_either_branch_preserves_data(tmp_path: Path, previous_head
                     "'00000000000040008000000000000002', '{}')"
                 )
             )
+            if previous_head == "0009_recommendation_log":
+                connection.execute(
+                    text(
+                        'INSERT INTO "RecommendationLog" '
+                        '("id","requestId","userId","kind","requestedLimit",'
+                        '"source","items","createdAt") '
+                        "VALUES ('00000000000040008000000000000003', "
+                        "'00000000000040008000000000000004', "
+                        "'00000000000040008000000000000005', "
+                        "'for_me', 10, 'cold_start', '[]', '2026-01-01 00:00:00')"
+                    )
+                )
+            elif previous_head == "0009_fraud_case_review":
+                connection.execute(
+                    text(
+                        'INSERT INTO "FraudCase" '
+                        '("id","auctionId","bidderId","status","score",'
+                        '"reasons","modelVersion","flaggedAt") '
+                        "VALUES ('00000000000040008000000000000003', "
+                        "'00000000000040008000000000000004', "
+                        "'00000000000040008000000000000005', "
+                        "'PENDING', 0.9, '[]', 'rules-v1', '2026-01-01 00:00:00')"
+                    )
+                )
         upgrade(database_url)
         upgrade(database_url)
         with engine.connect() as connection:
             assert MigrationContext.configure(connection).get_current_heads() == (LATEST_REVISION,)
             assert connection.scalar(text('SELECT COUNT(*) FROM "ProductVector"')) == 1
+            if previous_head == "0009_recommendation_log":
+                assert connection.scalar(text('SELECT COUNT(*) FROM "RecommendationLog"')) == 1
+            elif previous_head == "0009_fraud_case_review":
+                assert connection.scalar(text('SELECT COUNT(*) FROM "FraudCase"')) == 1
         assert {
             "OutboxEvent",
             "Interaction",
             "InteractionRequest",
             "FraudScore",
+            "FraudCase",
+            "RecommendationLog",
             "UserProfile",
         } <= set(inspect(engine).get_table_names())
     finally:
@@ -176,10 +228,10 @@ def test_upgrade_from_either_branch_preserves_data(tmp_path: Path, previous_head
 def test_failed_revision_is_not_recorded_or_partially_applied(tmp_path: Path) -> None:
     migrations_path = tmp_path / "migrations"
     config_path = _copy_migrations(tmp_path)
-    failing = migrations_path / "versions" / "0010_failing.py"
+    failing = migrations_path / "versions" / "0011_failing.py"
     failing.write_text(
         "from alembic import op\n"
-        "revision = '0010_failing'\n"
+        "revision = '0011_failing'\n"
         f"down_revision = '{LATEST_REVISION}'\n"
         "branch_labels = None\n"
         "depends_on = None\n"
