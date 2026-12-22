@@ -875,6 +875,29 @@ Outputs (`auctions.csv`, `bids.csv`, `labels.csv`, `manifest.json`) mark
 `synthetic: true` and `dataOrigin: "f14_fraud_simulator"` so simulated fixtures
 remain strictly separated from the real UCI dataset.
 
+## Fraud test suite (T-F02)
+
+Run the deterministic simulator/rules and artifact-contract checks from
+`ai-service/` without PostgreSQL or Docker:
+
+```powershell
+python -m pytest tests/test_fraud.py
+python -m pytest tests/test_fraud_realtime.py tests/test_fraud_post_auction.py tests/test_fraud_routes.py
+```
+
+The consolidated `test_fraud.py` uses seed 42 to verify solo/colluding,
+adaptive, suspicious-legit, and normal-legit rule outcomes plus compatible
+and incompatible artifact fallback. The existing realtime, post-auction, and
+admin-route unit files cover atomic scoring/outbox behavior, role matrices,
+and review transitions. Opt-in PostgreSQL checks are:
+
+```powershell
+python -m pytest -m integration tests/test_fraud_post_auction_integration.py tests/test_fraud_routes_integration.py
+```
+
+Set `AI_TEST_DATABASE_URL` to an isolated `ai_db` before running the integration
+command. Without it, pytest reports both integration files as skipped.
+
 ## Package layout and integration points
 
 ```text
