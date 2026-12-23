@@ -29,6 +29,10 @@ export interface UserContact {
   isActive: boolean;
 }
 
+export interface AdminNotificationRecipients {
+  userIds: string[];
+}
+
 export interface PublicUserProfile {
   id: string;
   name: string;
@@ -151,6 +155,22 @@ export class UsersService {
       email: user.email,
       name: user.name,
       isActive: user.isActive,
+    };
+  }
+
+  async getActiveAdminRecipientIds(): Promise<AdminNotificationRecipients> {
+    const admins = await this.prisma.user.findMany({
+      where: {
+        role: 'ADMIN',
+        isActive: true,
+      },
+      select: {
+        id: true,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return {
+      userIds: admins.map((admin) => admin.id),
     };
   }
 

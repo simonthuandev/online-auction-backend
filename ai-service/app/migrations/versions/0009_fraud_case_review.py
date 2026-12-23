@@ -15,10 +15,10 @@ def upgrade() -> None:
     with op.batch_alter_table("FraudCase") as batch_op:
         batch_op.create_check_constraint(
             "FraudCase_review_consistency_check",
-            "(status = 'PENDING' AND reviewedBy IS NULL "
-            "AND reviewedAt IS NULL AND note IS NULL) OR "
-            "(status IN ('CONFIRMED', 'DISMISSED') AND reviewedBy IS NOT NULL "
-            "AND reviewedAt IS NOT NULL AND note IS NOT NULL)",
+            "(status = 'PENDING' AND \"reviewedBy\" IS NULL "
+            'AND "reviewedAt" IS NULL AND note IS NULL) OR '
+            "(status IN ('CONFIRMED', 'DISMISSED') AND \"reviewedBy\" IS NOT NULL "
+            'AND "reviewedAt" IS NOT NULL AND note IS NOT NULL)',
         )
         batch_op.create_check_constraint(
             "FraudCase_note_length_check",
@@ -28,12 +28,12 @@ def upgrade() -> None:
     op.create_index(
         "FraudCase_created_id_idx",
         "FraudCase",
-        [sa.text("createdAt DESC"), sa.text("id DESC")],
+        [sa.text('"createdAt" DESC'), sa.text('"id" DESC')],
     )
     op.create_index(
         "FraudCase_status_created_id_idx",
         "FraudCase",
-        ["status", sa.text("createdAt DESC"), sa.text("id DESC")],
+        ["status", sa.text('"createdAt" DESC'), sa.text('"id" DESC')],
     )
 
 

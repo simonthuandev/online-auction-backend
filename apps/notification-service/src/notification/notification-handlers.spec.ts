@@ -19,7 +19,14 @@ describe('Notification ServiceHandlers (HTTP & Events)', () => {
 
   const registeredEvents = new Map<
     string,
-    (tx: Transaction, event: IntegrationEvent) => Promise<unknown>
+    {
+      handler: (
+        tx: Transaction,
+        event: IntegrationEvent,
+        prepared?: unknown,
+      ) => Promise<unknown>;
+      options?: { prepare?: (event: IntegrationEvent) => Promise<unknown> };
+    }
   >();
 
   const http = {
@@ -35,8 +42,13 @@ describe('Notification ServiceHandlers (HTTP & Events)', () => {
     register: vi.fn(
       (
         eventName: string,
-        handler: (tx: Transaction, event: IntegrationEvent) => Promise<unknown>,
-      ) => registeredEvents.set(eventName, handler),
+        handler: (
+          tx: Transaction,
+          event: IntegrationEvent,
+          prepared?: unknown,
+        ) => Promise<unknown>,
+        options?: { prepare?: (event: IntegrationEvent) => Promise<unknown> },
+      ) => registeredEvents.set(eventName, { handler, options }),
     ),
   };
 
@@ -52,6 +64,8 @@ describe('Notification ServiceHandlers (HTTP & Events)', () => {
     handleBidPlaced: vi.fn(),
     handleAuctionEnded: vi.fn(),
     handlePaymentSucceeded: vi.fn(),
+    prepareFraudFlagged: vi.fn(),
+    handleFraudFlagged: vi.fn(),
   };
 
   beforeEach(() => {
@@ -178,45 +192,67 @@ describe('Notification ServiceHandlers (HTTP & Events)', () => {
   });
 
   describe('Event Handlers', () => {
-    it('registers bid.placed, auction.ended, and payment.succeeded event consumers', () => {
+    it('registers bid.placed, auction.ended, payment.succeeded, and fraud.flagged event consumers', () => {
       expect(
-        ['bid.placed', 'auction.ended', 'payment.succeeded'].every((eventName) =>
-          registeredEvents.has(eventName),
+        ['bid.placed', 'auction.ended', 'payment.succeeded', 'fraud.flagged'].every(
+          (eventName) => registeredEvents.has(eventName),
         ),
       ).toBe(true);
     });
 
     it('delegates bid.placed to consumer.handleBidPlaced', async () => {
-      const handler = registeredEvents.get('bid.placed');
-      if (!handler) throw new Error('Handler not registered');
+      const entry = registeredEvents.get('bid.placed');
+      if (!entry) throw new Error('Handler not registered');
 
       const mockTx = {} as Transaction;
       const mockEvent = { eventName: 'bid.placed', eventId: 'ev-1' } as IntegrationEvent;
-      await handler(mockTx, mockEvent);
+      await entry.handler(mockTx, mockEvent);
 
       expect(consumer.handleBidPlaced).toHaveBeenCalledWith(mockTx, mockEvent);
     });
 
     it('delegates auction.ended to consumer.handleAuctionEnded', async () => {
-      const handler = registeredEvents.get('auction.ended');
-      if (!handler) throw new Error('Handler not registered');
+      const entry = registeredEvents.get('auction.ended');
+      if (!entry) throw new Error('Handler not registered');
 
       const mockTx = {} as Transaction;
       const mockEvent = { eventName: 'auction.ended', eventId: 'ev-2' } as IntegrationEvent;
-      await handler(mockTx, mockEvent);
+      await entry.handler(mockTx, mockEvent);
 
       expect(consumer.handleAuctionEnded).toHaveBeenCalledWith(mockTx, mockEvent);
     });
 
     it('delegates payment.succeeded to consumer.handlePaymentSucceeded', async () => {
-      const handler = registeredEvents.get('payment.succeeded');
-      if (!handler) throw new Error('Handler not registered');
+      const entry = registeredEvents.get('payment.succeeded');
+      if (!entry) throw new Error('Handler not registered');
 
       const mockTx = {} as Transaction;
       const mockEvent = { eventName: 'payment.succeeded', eventId: 'ev-3' } as IntegrationEvent;
-      await handler(mockTx, mockEvent);
+      await entry.handler(mockTx, mockEvent);
 
       expect(consumer.handlePaymentSucceeded).toHaveBeenCalledWith(mockTx, mockEvent);
+    });
+
+    it('registers fraud.flagged with prepare hook and delegates to consumer', async () => {
+      const entry = registeredEvents.get('fraud.flagged');
+      if (!entry) throw new Error('Handler not registered');
+      expect(entry.options?.prepare).toBeTypeOf('function');
+
+      const mockEvent = { eventName: 'fraud.flagged', eventId: 'ev-4' } as IntegrationEvent;
+      const preparedIds = ['admin-1', 'admin-2'];
+      consumer.prepareFraudFlagged.mockResolvedValueOnce(preparedIds);
+
+      const prepared = await entry.options!.prepare!(mockEvent);
+      expect(prepared).toEqual(preparedIds);
+      expect(consumer.prepareFraudFlagged).toHaveBeenCalledWith(mockEvent);
+
+      const mockTx = {} as Transaction;
+      await entry.handler(mockTx, mockEvent, prepared);
+      expect(consumer.handleFraudFlagged).toHaveBeenCalledWith(
+        mockTx,
+        mockEvent,
+        preparedIds,
+      );
     });
   });
 });

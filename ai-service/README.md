@@ -31,7 +31,7 @@ candidates, vectors and signals, and reserve the test split for final reporting.
 ### R15 cold-start, fallback and cache
 
 Use one `RecommendationService(auction_client, product_client, cache)` per
-AI process. R16 can call `await service.for_me(session, user_id, now=now,
+AI process. R16 calls `await service.for_me(session, user_id, now=now,
 limit=10)` or `await service.similar(session, user_id, source_auction_id,
 now=now, limit=10)` with the authenticated UUID, UTC time, and an ai_db
 session. Results contain immutable items (`auction_id`, `score`) and a
@@ -56,8 +56,93 @@ session. Results contain immutable items (`auction_id`, `score`) and a
 Tests: `python -m pytest tests/test_fallback.py tests/test_recommend_cache.py`.
 Set `AI_TEST_DATABASE_URL` to an isolated `ai_db` for
 `python -m pytest tests/test_fallback_integration.py`, which uses real PostgreSQL
-and simulated Auction/Product HTTP responses. R16 owns HTTP routes and API
-latency measurement.
+and simulated Auction/Product HTTP responses.
+
+### R16 recommendation HTTP API and log
+
+Both routes are protected by the shared RS256 USER access-token dependency.
+The caller sends `Authorization: Bearer <accessToken>`. The authenticated JWT
+`sub` is the user UUID. The same checks apply through KrakenD and on port 8000.
+
+| Method and route | `source` values |
+| --- | --- |
+| `GET /api/recommendations/for-me?limit=10` | `hybrid`, `cold_start`, `fallback` |
+| `GET /api/auctions/{id}/similar?limit=10` | `content`, `fallback` |
+
+`limit` defaults to 10 and must be an integer from 1 through 50. Example
+response shape (illustrative):
+
+```json
+{"items":[{"auctionId":"00000000-0000-4000-8000-000000000001","score":0.8}],"source":"hybrid"}
+```
+
+An empty `items` array is valid. Invalid parameters produce 400. Missing or
+invalid access tokens produce 401. Roles other than USER produce 403. Similar
+returns 404 for a confirmed missing source and 503 when source metadata cannot
+be fetched or parsed. Error bodies use the existing `code/message/requestId`
+envelope. Hybrid/content use the R15 confidence threshold of 0.15. Before
+returning a new or cached list the service checks bid history and fresh Auction
+detail for the shortlisted items and reevaluates their time eligibility after
+the upstream calls.
+
+Run `python -m app.migrate upgrade` to create `RecommendationLog` (migration
+`0009_recommendation_log`). Each successful call, including cache hits and
+empty results, writes one row with request UUID, user UUID, route kind,
+optional source auction UUID, requested limit, recommendation source, ordered
+returned auction IDs and scores, and timestamp. The record commits before the
+200 response. Failed requests do not write successful-exposure records. The
+record contains identifiers and ranking information only.
+
+#### P08 caller fallback guide
+
+1. Call AI through KrakenD with the USER access token and an 800 ms request
+   deadline (for example, an `AbortController` in the demo). Accept successful
+   response lists, including empty lists, and use `source` to describe them.
+2. On AI timeout, network error or non-success response other than an auth or
+   invalid-input error, obtain eligible auctions from the public Auction REST
+   API. For similar, first confirm the source exists. Preserve a confirmed 404.
+3. Request `GET /api/auctions?status=ACTIVE&sort=ending_soon` and
+   `GET /api/auctions?status=PENDING&sort=starting_soon` separately, following
+   pagination. If the desired category is known, request it with `categoryId`
+   and supplement with unfiltered pages to include old auctions. For null
+   category IDs, use `GET /api/products/{productId}` to identify the category.
+4. Keep ACTIVE auctions whose end time is in the future and PENDING auctions
+   starting strictly after now within 24 hours. Exclude the authenticated
+   user's own auctions, the similar source, and auctions for which the user has
+   already bid (verify `GET /api/auctions/{id}/bids` across pages). Discard
+   candidates with unknown eligibility or unconfirmed bid history.
+5. Deduplicate by auction UUID and prioritize a matching category, earliest
+   end time, then UUID. Return at most the requested limit and label the local
+   result `fallback`. If upstream data is unavailable, show an empty list.
+   Bidding continues via its own existing request flow.
+
+The caller should propagate 401/403 for login/permission handling and 400 for
+input errors. The 800 ms deadline is a client-side fallback budget. Actual
+gateway latency is measured separately in the performance task.
+
+#### Static recommendation & admin demo (P08)
+
+`ai-service/demo/` provides a standalone static HTML/CSS/Vanilla ES Module web
+app aligned with the P08 caller fallback guide above:
+
+- Serve locally via `cd ai-service && python3 -m app.demo --port 3000` (or
+  `python3 -m http.server 3000 --directory ai-service/demo`), talking only to the
+  KrakenD gateway (`http://localhost:8080` by default).
+- **USER tab:** "Dành cho bạn" (`/api/recommendations/for-me`), "Phiên tương tự"
+  (`/api/auctions/{id}/similar`), "Gửi `view` / `watch`" (`POST /api/events`),
+  and an optional outage simulator that triggers the 800 ms Auction/Product/Bids
+  REST fallback.
+- **ADMIN tab:** Fraud summary stats, filtered/paginated case table,
+  `FRAUD_ALERT` notification shortcut panel (`GET /api/notifications`), and
+  case detail review (`CONFIRMED` / `DISMISSED`).
+- Verify with `node --test ai-service/demo/tests/fallback.test.js` and
+  `python -m pytest tests/test_demo.py`. See [demo/README.md](demo/README.md).
+
+Run `python -m pytest tests/test_recommend_routes.py` for direct JWT/parameter
+checks. With `AI_TEST_DATABASE_URL` set to an isolated ai_db,
+`python -m pytest tests/test_recommend_routes_integration.py` checks actual
+R15 orchestration and the persisted log through HTTP with simulated upstream
+Auction/Product services.
 
 R13 collects authenticated `view` and `watch` events through `POST /api/events`.
 Send `{auctionId,type,occurredAt}` with a USER access token and an
@@ -181,8 +266,8 @@ docker compose up -d --build
 | --- | --- | --- | --- |
 | `GET /api/ai/health` | `/readyz` | public | implemented |
 | `POST /api/events` | `/api/events` | bearer `USER` | implemented |
-| `GET /api/recommendations/for-me` | `/api/recommendations/for-me` | bearer `USER` | planned |
-| `GET /api/auctions/{id}/similar` | `/api/auctions/{id}/similar` | bearer `USER` | planned |
+| `GET /api/recommendations/for-me` | `/api/recommendations/for-me` | bearer `USER` | implemented |
+| `GET /api/auctions/{id}/similar` | `/api/auctions/{id}/similar` | bearer `USER` | implemented |
 | `GET /api/admin/fraud/cases` | `/api/admin/fraud/cases` | bearer `ADMIN` | implemented |
 | `GET /api/admin/fraud/cases/stats` | `/api/admin/fraud/cases/stats` | bearer `ADMIN` | implemented |
 | `GET /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | implemented |
@@ -432,8 +517,8 @@ docker compose up -d --build
 | --- | --- | --- | --- |
 | `GET /api/ai/health` | `/readyz` | public | implemented |
 | `POST /api/events` | `/api/events` | bearer `USER` | implemented |
-| `GET /api/recommendations/for-me` | `/api/recommendations/for-me` | bearer `USER` | planned |
-| `GET /api/auctions/{id}/similar` | `/api/auctions/{id}/similar` | bearer `USER` | planned |
+| `GET /api/recommendations/for-me` | `/api/recommendations/for-me` | bearer `USER` | implemented |
+| `GET /api/auctions/{id}/similar` | `/api/auctions/{id}/similar` | bearer `USER` | implemented |
 | `GET /api/admin/fraud/cases` | `/api/admin/fraud/cases` | bearer `ADMIN` | implemented |
 | `GET /api/admin/fraud/cases/stats` | `/api/admin/fraud/cases/stats` | bearer `ADMIN` | implemented |
 | `GET /api/admin/fraud/cases/{id}` | `/api/admin/fraud/cases/{id}` | bearer `ADMIN` | implemented |
@@ -504,6 +589,11 @@ R12 creates `ProductVector` in `0003_product_vector`. P05's
 are joined by `0007_merge_ai_heads`. This merge revision preserves both
 histories and allows existing standalone P05 or main databases to upgrade to
 one head.
+
+F18's `0009_fraud_case_review` and R16's `0009_recommendation_log` are
+joined by `0010_merge_ai_heads`. Both original revisions remain valid, so
+databases that have already applied either branch can upgrade without losing
+their review or recommendation data.
 
 ## JWT and error handling
 
@@ -801,6 +891,20 @@ python -m pytest tests/test_fraud_realtime.py
 python -m pytest -m integration tests/test_fraud_realtime_integration.py
 ```
 
+## Fraud feature extractor unit tests (T-F01)
+
+Run the deterministic feature tests from `ai-service/` without PostgreSQL,
+RabbitMQ, Docker, or the UCI CSV:
+
+```powershell
+python -m pytest tests/test_fraud_features.py
+```
+
+The hand-calculated fixtures cover all nine features, empty and one-bid
+prefixes, exact `startTime`/`as_of`/`endedAt` boundaries, same-timestamp
+event-version ordering, future bid/history exclusion, runtime v1
+`successive_outbidding=null`, input immutability, and input-order invariance.
+
 ## Post-auction fraud scoring (F17)
 
 F17 registers `PostAuctionFraudScorer.handle_auction_ended` immediately after
@@ -962,8 +1066,9 @@ app/
   fraud/                  UCI EDA, shared 9-feature extractor, E1 LR trainer (F11-F13); runtime scoring in F15/F17/F18
   recommend/              Product vectors, content ranking, and future recommendation work
   simulate/               Reproducible recommendation (R11) and fraud (F14) simulators
-  demo/                   Reserved for P08
+  demo/                   P08 standalone demo static HTTP server (app.demo)
   models/                 Reserved for service-owned models
+demo/                     P08 standalone static HTML/JS demo UI and JS fallback tests
 tests/                    Unit tests and opt-in database integration tests
 ```
 
@@ -999,6 +1104,5 @@ P06 implements `ai-service/Dockerfile`, Compose `ai-migrate`/`ai-service`
 services and health probes, isolated `ai_db`/`ai_app` provisioning via
 `db-bootstrap`, `contracts/openapi/ai.json`, and KrakenD gateway generation
 (`gatewayServices` / `gatewayDocuments` in `scripts/platform/catalog.mjs`).
-The remaining recommendation (R16), notification integration (P07), and demo
-(P08) tasks are tracked in
+The remaining demo (P08) and evaluation tasks are tracked in
 [the task plan](../Task_Plan_AI.xlsx).

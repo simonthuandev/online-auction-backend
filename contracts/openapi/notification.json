@@ -789,7 +789,8 @@
               "OUTBID",
               "AUCTION_WON",
               "AUCTION_ENDED",
-              "PAYMENT_SUCCESS"
+              "PAYMENT_SUCCESS",
+              "FRAUD_ALERT"
             ]
           },
           "isRead": {

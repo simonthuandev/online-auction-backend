@@ -285,6 +285,132 @@ def test_case6_category_peer_future_excluded_and_zero_mean_returns_none() -> Non
     assert result.insufficient_data_reasons["auction_bids"] == "zero_category_baseline_mean"
 
 
+def test_one_bid_prefix_is_valid_and_records_missing_data() -> None:
+    result = extract_runtime_features(
+        auction=_base_auction(),
+        bidder_id=BIDDER_1,
+        stage="realtime",
+        as_of=T0 + timedelta(seconds=100),
+        bids=(BidRecord("e1", BIDDER_1, T0 + timedelta(seconds=100), "500000", 1),),
+        bidder_history=(),
+    )
+
+    assert result.support.prefix_total_bids == 1
+    assert result.support.prefix_bidder_bids == 1
+    assert result.features["bidding_ratio"] == pytest.approx(1.0)
+    assert result.features["last_bidding"] == pytest.approx(0.1)
+    assert result.features["early_bidding"] == pytest.approx(1.0)
+    assert result.features["successive_outbidding"] is None
+    assert result.insufficient_data_reasons["bidding_ratio"] == ("insufficient_prefix_lt_6_bids")
+
+
+@pytest.mark.parametrize(
+    ("as_of", "expected_prefix", "excluded_future"),
+    [
+        (T0 + timedelta(seconds=500), 3, 3),
+        (T0 + timedelta(seconds=1000), 5, 1),
+        (T0 + timedelta(seconds=1001), 6, 0),
+    ],
+)
+def test_time_boundaries_include_exact_start_as_of_and_end(
+    as_of: datetime,
+    expected_prefix: int,
+    excluded_future: int,
+) -> None:
+    bids = (
+        BidRecord("start", BIDDER_1, T0, "500000", 1),
+        BidRecord("before", BIDDER_2, T0 + timedelta(seconds=499), "510000", 2),
+        BidRecord("exact", BIDDER_1, T0 + timedelta(seconds=500), "520000", 3),
+        BidRecord("after", BIDDER_2, T0 + timedelta(seconds=501), "530000", 4),
+        BidRecord("ended", BIDDER_1, T0 + timedelta(seconds=1000), "540000", 5),
+        BidRecord("past-end", BIDDER_2, T0 + timedelta(seconds=1001), "550000", 6),
+    )
+
+    result = extract_runtime_features(
+        auction=_base_auction(),
+        bidder_id=BIDDER_1,
+        stage="realtime",
+        as_of=as_of,
+        bids=bids,
+        bidder_history=(),
+    )
+
+    assert result.support.prefix_total_bids == expected_prefix
+    assert result.excluded_future_bids == excluded_future
+
+
+def test_future_history_does_not_change_features_support_or_reasons() -> None:
+    base_history = (
+        _hist(1, seller_id=SELLER_A, winner_id=BIDDER_1, ended_offset_s=-100),
+        _hist(2, seller_id=SELLER_A, winner_id=BIDDER_2, ended_offset_s=-50),
+    )
+    future_history = (
+        *base_history,
+        _hist(3, seller_id=SELLER_A, winner_id=BIDDER_1, ended_offset_s=0),
+        _hist(4, seller_id=SELLER_A, winner_id=BIDDER_1, ended_offset_s=100),
+    )
+    baseline = extract_runtime_features(
+        auction=_base_auction(),
+        bidder_id=BIDDER_1,
+        stage="realtime",
+        as_of=T0 + timedelta(seconds=500),
+        bids=(BidRecord("e1", BIDDER_1, T0 + timedelta(seconds=100), "500000", 1),),
+        bidder_history=base_history,
+    )
+    with_future = extract_runtime_features(
+        auction=_base_auction(),
+        bidder_id=BIDDER_1,
+        stage="realtime",
+        as_of=T0 + timedelta(seconds=500),
+        bids=(BidRecord("e1", BIDDER_1, T0 + timedelta(seconds=100), "500000", 1),),
+        bidder_history=future_history,
+    )
+
+    assert with_future.features == baseline.features
+    assert with_future.support == baseline.support
+    assert with_future.missing_features == baseline.missing_features
+    assert with_future.insufficient_data_reasons == baseline.insufficient_data_reasons
+    assert with_future.excluded_future_history_auctions == 2
+
+
+def test_input_order_and_mutation_are_invariant() -> None:
+    bids = [
+        BidRecord("e1", BIDDER_1, T0 + timedelta(seconds=100), "500000", 1),
+        BidRecord("e2", BIDDER_2, T0 + timedelta(seconds=200), "510000", 2),
+        BidRecord("e3", BIDDER_1, T0 + timedelta(seconds=300), "520000", 3),
+    ]
+    history = [
+        _hist(1, seller_id=SELLER_A, winner_id=BIDDER_1, ended_offset_s=-100),
+        _hist(2, seller_id=SELLER_A, winner_id=BIDDER_2, ended_offset_s=-50),
+    ]
+    bids_before = list(bids)
+    history_before = list(history)
+
+    forward = extract_runtime_features(
+        auction=_base_auction(),
+        bidder_id=BIDDER_1,
+        stage="realtime",
+        as_of=T0 + timedelta(seconds=500),
+        bids=bids,
+        bidder_history=history,
+    )
+    reversed_result = extract_runtime_features(
+        auction=_base_auction(),
+        bidder_id=BIDDER_1,
+        stage="realtime",
+        as_of=T0 + timedelta(seconds=500),
+        bids=list(reversed(bids)),
+        bidder_history=list(reversed(history)),
+    )
+
+    assert reversed_result.features == forward.features
+    assert reversed_result.support == forward.support
+    assert reversed_result.missing_features == forward.missing_features
+    assert reversed_result.insufficient_data_reasons == forward.insufficient_data_reasons
+    assert bids == bids_before
+    assert history == history_before
+
+
 def test_last_bidding_clamps_to_unit_interval_and_rejects_naive_datetime() -> None:
     bids = (BidRecord("e1", BIDDER_1, T0 - timedelta(seconds=50), "500000", 1),)
     clamped = extract_runtime_features(
