@@ -216,6 +216,8 @@ def _extract_feature_names(card: Mapping[str, Any]) -> tuple[str, ...] | None:
             return None
         seen.add(item)
         names.append(item)
+    if tuple(names) != FEATURE_NAMES:
+        return None
     return tuple(names)
 
 
