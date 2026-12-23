@@ -11,6 +11,7 @@ import pytest
 from app.fraud.compare import (
     ComparisonConfig,
     _rank_positive_contributions,
+    _write_outputs,
     evaluate_model,
     explain_shap,
     run_comparison,
@@ -196,3 +197,13 @@ def test_shap_additivity_stability_and_top_three_rule(tmp_path: Path) -> None:
 def test_missing_uci_csv_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="UCI CSV not found"):
         run_comparison(tmp_path / "missing.csv", config=_config())
+
+
+
+def test_comparison_cannot_overwrite_legacy_training_results(tmp_path: Path) -> None:
+    metrics_path = tmp_path / "fraud_e1.csv"
+    legacy_bytes = b"experiment_id,scope,pr_auc\nE1,oof_overall,0.9\n"
+    metrics_path.write_bytes(legacy_bytes)
+    with pytest.raises(ValueError, match="Refusing to overwrite incompatible results"):
+        _write_outputs(tmp_path, {"fraud_e1.csv": b"new results"})
+    assert metrics_path.read_bytes() == legacy_bytes

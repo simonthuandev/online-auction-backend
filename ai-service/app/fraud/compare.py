@@ -1293,7 +1293,30 @@ def render_outputs(payload: ComparisonPayload) -> dict[str, bytes]:
     return outputs
 
 
+def _validate_output_directory(out_dir: Path) -> None:
+    # F13/F16 own these file names in the shared results directory.
+    # Refuse to overwrite a CSV with a different schema.
+    expected_headers = {
+        "fraud_e1.csv": RESULT_CSV_FIELDNAMES,
+        "fraud_e2.csv": RESULT_CSV_FIELDNAMES,
+        "fraud_e3.csv": RESULT_CSV_FIELDNAMES,
+        "fraud_e1_e2_e3_comparison.csv": COMPARISON_CSV_FIELDNAMES,
+    }
+    for name, expected in expected_headers.items():
+        path = out_dir / name
+        if not path.is_file():
+            continue
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            header = tuple(next(csv.reader(handle), ()))
+        if header != expected:
+            raise ValueError(
+                f"Refusing to overwrite incompatible results file {path}. "
+                "Use a separate output directory such as results/tf03."
+            )
+
+
 def _write_outputs(out_dir: Path, outputs: dict[str, bytes]) -> None:
+    _validate_output_directory(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, content in outputs.items():
         (out_dir / name).write_bytes(content)
@@ -1314,6 +1337,7 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
+    _validate_output_directory(args.out)
     config = ComparisonConfig(
         seed=args.seed,
         n_splits=args.n_splits,
