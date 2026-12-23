@@ -813,6 +813,65 @@ feature to null and uses the median imputer. F15/F17 must select an artifact onl
 when `runtime_compatible=true`; otherwise they must keep the rules fallback.
 SHAP compatibility is recorded separately as `shap_compatible`.
 
+## Fair UCI comparison E1-E4 (T-F03)
+
+T-F03 compares Logistic Regression (`E1`), Random Forest (`E2`) and LightGBM
+(`E3`) on the same 5-fold `GroupKFold` assignments keyed by `Auction_ID`.
+The real-data run reuses the authoritative F13 outer fold assignments from its
+OOF predictions. For other datasets, equal-sized groups are ordered by Auction_ID
+and assigned to the least-loaded fold (ties by fold number). The inner folds
+use the same explicit tie-breaking rule, independent of platform sort behavior.
+For every outer fold, a 3-fold inner `GroupKFold` selects the threshold on
+validation predictions by maximum F1; test labels are never used to select a
+threshold or hyperparameters. The command also evaluates both the full 9-feature
+matrix and a runtime-simulated mode where `successive_outbidding` is null.
+
+Run from `ai-service/`:
+
+```powershell
+python -m app.fraud.compare `
+  --data ../data/uci_shill_bidding.csv `
+  --out ../results/tf03 `
+  --models-dir models `
+  --e1-predictions ../results/fraud_e1_predictions.csv `
+  --seed 42 --n-splits 5 --inner-n-splits 3 --n-estimators 300 `
+  --repeat 2
+python -m pytest tests/test_fraud_compare.py
+```
+
+Outputs are written to a dedicated directory to preserve F13/F16 training
+metrics and prediction/config provenance in `results/`. The command rejects
+existing CSVs with an incompatible schema.
+
+Outputs:
+
+- `results/tf03/fraud_e1.csv`, `fraud_e2.csv`, `fraud_e3.csv`: per-fold, pooled
+  out-of-fold, fold mean and fold standard deviation for both feature modes,
+  with seed, commit, config/data hashes and library versions.
+- `results/tf03/fraud_e4.csv`: validation-vs-F16-artifact threshold differences and
+  SHAP evidence status.
+- `results/tf03/fraud_e4_shap.csv`: deterministic RF/LightGBM explanation samples,
+  top-3 positive SHAP features, reason codes, probabilities, additivity and
+  stability checks. Each sample uses the exact outer-fold model that scored it,
+  and its reported probability must match the held-out prediction. Artifact
+  thresholds are compared separately in E4.
+- `results/tf03/fraud_e1_e2_e3_comparison.csv`: paired fold differences and a
+  conservative conclusion. A model is called better only when the mean
+  difference exceeds the fold standard deviation; otherwise the result is
+  `not distinguishable`.
+- `results/tf03/fraud_compare_config.json`: exact split, threshold and feature-mode
+  configuration.
+
+E4 is assumed to mean validation threshold selection plus three-reason SHAP
+verification. This is the proposal in `docs/ASSUMPTIONS.md`; it is not a new
+runtime contract. The F16 artifact threshold remains unchanged and is only
+reported as a comparison. A missing UCI CSV causes an explicit error and no
+result file is written.
+
+The UCI benchmark is offline and not evidence of production performance.
+Runtime-simulated results are lower because `successive_outbidding` is unavailable
+in runtime v1. The current artifacts are not direct-runtime compatible.
+
 ## Realtime fraud scoring (F15)
 
 F15 registers `RealtimeFraudScorer.handle_bid_placed` on `bid.placed` immediately
