@@ -1,0 +1,13 @@
+feature_mode,metric,model_a,model_b,mean_difference,fold_std,conclusion
+full,pr_auc,E1,E2,-0.0467977537564,0.024215904067,E2 better
+full,pr_auc,E1,E3,-0.0455647207438,0.0251679091847,E3 better
+full,pr_auc,E2,E3,0.00123303301262,0.00215166963258,not distinguishable
+full,f1,E1,E2,-0.0684673998123,0.00954864322834,E2 better
+full,f1,E1,E3,-0.0735792225449,0.0128665632069,E3 better
+full,f1,E2,E3,-0.00511182273254,0.00764336288543,not distinguishable
+runtime,pr_auc,E1,E2,-0.0176962363147,0.0349112168671,not distinguishable
+runtime,pr_auc,E1,E3,-0.0151745800144,0.0378772672761,not distinguishable
+runtime,pr_auc,E2,E3,0.00252165630036,0.0126412616004,not distinguishable
+runtime,f1,E1,E2,-0.0174231156613,0.0326724594416,not distinguishable
+runtime,f1,E1,E3,0.00836985670734,0.0331765099099,not distinguishable
+runtime,f1,E2,E3,0.0257929723687,0.0141324132727,E2 better
