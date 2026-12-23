@@ -11,6 +11,7 @@ import pytest
 from app.fraud.compare import (
     ComparisonConfig,
     _rank_positive_contributions,
+    _stable_group_splits,
     _write_outputs,
     evaluate_model,
     explain_shap,
@@ -199,7 +200,6 @@ def test_missing_uci_csv_is_rejected(tmp_path: Path) -> None:
         run_comparison(tmp_path / "missing.csv", config=_config())
 
 
-
 def test_comparison_cannot_overwrite_legacy_training_results(tmp_path: Path) -> None:
     metrics_path = tmp_path / "fraud_e1.csv"
     legacy_bytes = b"experiment_id,scope,pr_auc\nE1,oof_overall,0.9\n"
@@ -207,3 +207,53 @@ def test_comparison_cannot_overwrite_legacy_training_results(tmp_path: Path) -> 
     with pytest.raises(ValueError, match="Refusing to overwrite incompatible results"):
         _write_outputs(tmp_path, {"fraud_e1.csv": b"new results"})
     assert metrics_path.read_bytes() == legacy_bytes
+
+
+def test_stable_group_splits_resolve_ties_independently_of_input_order() -> None:
+    group_ids = tuple(f"auction-{index:02d}" for index in range(12) for _ in range(4))
+    labels = (0, 1, 0, 1) * 12
+    first = _stable_group_splits(group_ids, labels, n_splits=3)
+    permuted = list(range(len(labels)))
+    random.Random(42).shuffle(permuted)
+    second = _stable_group_splits(
+        [group_ids[index] for index in permuted],
+        [labels[index] for index in permuted],
+        n_splits=3,
+    )
+    assert [split.val_auction_ids for split in first] == [split.val_auction_ids for split in second]
+    assert tuple(split.val_auction_ids for split in first) == (
+        ("auction-00", "auction-03", "auction-06", "auction-09"),
+        ("auction-01", "auction-04", "auction-07", "auction-10"),
+        ("auction-02", "auction-05", "auction-08", "auction-11"),
+    )
+
+
+def test_comparison_reuses_authoritative_e1_folds(tmp_path: Path) -> None:
+    csv_path = _write_synthetic_uci_csv(tmp_path / "uci.csv")
+    dataset = load_uci_dataset(csv_path)
+    config = _config()
+    predictions = tmp_path / "predictions.csv"
+    # Assign groups differently from the stable fallback so the test detects recomputation.
+    assigned = {
+        auction_id: 1 + (index // 4)
+        for index, auction_id in enumerate(sorted(set(dataset.auction_ids)))
+    }
+    with predictions.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("record_id", "auction_id", "fold"))
+        writer.writerows(
+            (record, auction, assigned[auction])
+            for record, auction in zip(dataset.record_ids, dataset.auction_ids, strict=True)
+        )
+    payload = run_comparison(
+        csv_path,
+        config=config,
+        git_commit="fixed-sha",
+        e1_predictions=predictions,
+    )
+    assert payload.config_payload["outer_split_source"] == "e1_predictions"
+    assert payload.config_payload["outer_fold_by_auction"] == assigned
+    for evaluation in payload.fold_evaluations:
+        assert {assigned[dataset.auction_ids[i]] for i in evaluation.test_indices} == {
+            evaluation.fold
+        }

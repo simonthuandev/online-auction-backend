@@ -817,6 +817,10 @@ SHAP compatibility is recorded separately as `shap_compatible`.
 
 T-F03 compares Logistic Regression (`E1`), Random Forest (`E2`) and LightGBM
 (`E3`) on the same 5-fold `GroupKFold` assignments keyed by `Auction_ID`.
+The real-data run reuses the authoritative F13 outer fold assignments from its
+OOF predictions. For other datasets, equal-sized groups are ordered by Auction_ID
+and assigned to the least-loaded fold (ties by fold number). The inner folds
+use the same explicit tie-breaking rule, independent of platform sort behavior.
 For every outer fold, a 3-fold inner `GroupKFold` selects the threshold on
 validation predictions by maximum F1; test labels are never used to select a
 threshold or hyperparameters. The command also evaluates both the full 9-feature
@@ -829,6 +833,7 @@ python -m app.fraud.compare `
   --data ../data/uci_shill_bidding.csv `
   --out ../results/tf03 `
   --models-dir models `
+  --e1-predictions ../results/fraud_e1_predictions.csv `
   --seed 42 --n-splits 5 --inner-n-splits 3 --n-estimators 300 `
   --repeat 2
 python -m pytest tests/test_fraud_compare.py
