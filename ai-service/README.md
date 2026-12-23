@@ -843,6 +843,20 @@ python -m pytest tests/test_fraud_realtime.py
 python -m pytest -m integration tests/test_fraud_realtime_integration.py
 ```
 
+## Fraud feature extractor unit tests (T-F01)
+
+Run the deterministic feature tests from `ai-service/` without PostgreSQL,
+RabbitMQ, Docker, or the UCI CSV:
+
+```powershell
+python -m pytest tests/test_fraud_features.py
+```
+
+The hand-calculated fixtures cover all nine features, empty and one-bid
+prefixes, exact `startTime`/`as_of`/`endedAt` boundaries, same-timestamp
+event-version ordering, future bid/history exclusion, runtime v1
+`successive_outbidding=null`, input immutability, and input-order invariance.
+
 ## Post-auction fraud scoring (F17)
 
 F17 registers `PostAuctionFraudScorer.handle_auction_ended` immediately after
