@@ -923,6 +923,39 @@ Outputs (`auctions.csv`, `bids.csv`, `labels.csv`, `manifest.json`) mark
 `synthetic: true` and `dataOrigin: "f14_fraud_simulator"` so simulated fixtures
 remain strictly separated from the real UCI dataset.
 
+## Fraud E5 simulator experiment (T-F04)
+
+E5 runs the real runtime pipeline (`extract_runtime_features` followed by
+`score_features`) on F14 simulator labels. It evaluates `(auction, bidder)`
+pairs at `endedAt`, uses `feature_mode=runtime`, and records
+`successive_outbidding=null`. The default config uses five declared seeds
+(`42`–`46`) and the runtime rule defaults.
+
+Run from `ai-service/`:
+
+```powershell
+python -m fraud.e5 --config fraud/e5_config.json --out ../results/fraud_e5.csv
+python -m pytest tests/test_fraud_e5.py
+```
+
+The CSV contains one seed row per scenario plus `scenario=all`, and aggregate
+rows with mean and population standard deviation across seeds. `data_source`
+is always `simulator`; do not combine these rows with UCI E1–E4 results.
+`modelVersion`/`rulesVersion`, threshold source, commit, config hash, library
+versions and `after_fix` are recorded for provenance. `--after-fix` marks a
+post-fix rerun.
+
+Model mode is intentionally fail-closed. It requires a runtime-compatible
+artifact and card; the current RF/LGBM metadata has `runtime_compatible=false`,
+so E5 reports rules only and does not invent model results. The `model` CLI
+mode rejects the current artifacts.
+
+Known limits: the simulator is designed around the current rules, so it can
+overstate the rules' real-world performance; the four behavioral scenarios are
+not representative of real users; runtime `successive_outbidding` is null;
+model inference is not measured; system latency/load are not measured; and
+admin-label calibration remains future work.
+
 ## Fraud test suite (T-F02)
 
 Run the deterministic simulator/rules and artifact-contract checks from

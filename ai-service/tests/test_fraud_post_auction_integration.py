@@ -17,8 +17,10 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings, sqlalchemy_database_url, validate_ai_database_url
+from app.fraud.features import extract_runtime_features
 from app.fraud.models import FraudCase, FraudScore
 from app.fraud.post_auction import register_post_auction_fraud_handlers
+from app.fraud.realtime import score_features
 from app.messaging.consumer import RabbitMQConsumer
 from app.messaging.envelope import IntegrationEvent
 from app.messaging.registry import EventHandlerRegistry
@@ -95,7 +97,7 @@ def test_post_auction_persists_case_outbox_and_dedupes() -> None:
         )
         registry = EventHandlerRegistry()
         register_projection_handlers(registry)
-        register_post_auction_fraud_handlers(registry, settings)
+        post_scorer = register_post_auction_fraud_handlers(registry, settings)
         consumer = RabbitMQConsumer(settings, registry, session_factory)
         event = _ended_event(
             event_id=event_id,
@@ -167,6 +169,34 @@ def test_post_auction_persists_case_outbox_and_dedupes() -> None:
                         )
                     )
 
+            async with session_factory() as session:
+                (
+                    auction_meta,
+                    bids,
+                    bidder_history,
+                    category_peers,
+                ) = await post_scorer._realtime_scorer.load_scoring_context(
+                    session,
+                    auction_id=auction_id,
+                    bidder_id=bidder_id,
+                    bid_time=ended_at,
+                )
+                feature_result = extract_runtime_features(
+                    auction=auction_meta,
+                    bidder_id=str(bidder_id),
+                    stage="post_auction",
+                    as_of=ended_at,
+                    bids=bids,
+                    bidder_history=bidder_history,
+                    history_is_complete=True,
+                    category_peer_auctions=category_peers,
+                )
+                offline_decision = score_features(
+                    feature_result,
+                    post_scorer.artifact,
+                    rule_config=post_scorer.rule_config,
+                )
+
             await consumer._handle_event(event)
             await consumer._handle_event(event)
 
@@ -203,6 +233,11 @@ def test_post_auction_persists_case_outbox_and_dedupes() -> None:
                         {"ev": str(event_id)},
                     )
                 ).one()
+                persisted_score = (
+                    await session.execute(
+                        select(FraudScore).where(FraudScore.source_event_id == event_id)
+                    )
+                ).scalar_one()
                 envelope = (
                     await session.execute(
                         text(
@@ -218,6 +253,11 @@ def test_post_auction_persists_case_outbox_and_dedupes() -> None:
 
             assert score_count == 1
             assert case_count == 1
+            assert persisted_score.score == offline_decision.score
+            assert persisted_score.flagged == offline_decision.flagged
+            assert persisted_score.model_version == offline_decision.model_version
+            assert persisted_score.threshold == offline_decision.threshold
+            assert persisted_score.mode == offline_decision.mode
             assert outbox_count == 1
             assert jsonb_types == ("jsonb", "jsonb")
             envelope_dict: dict[str, Any]
