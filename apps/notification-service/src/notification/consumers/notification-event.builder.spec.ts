@@ -8,11 +8,13 @@ import {
   buildNotificationsFromBidPlaced,
   buildNotificationsFromAuctionEnded,
   buildNotificationsFromPaymentSucceeded,
+  buildNotificationsFromFraudFlagged,
 } from './notification-event.builder.js';
 
 type BidPlacedEvent = Extract<IntegrationEvent, { eventName: 'bid.placed' }>;
 type AuctionEndedEvent = Extract<IntegrationEvent, { eventName: 'auction.ended' }>;
 type PaymentSucceededEvent = Extract<IntegrationEvent, { eventName: 'payment.succeeded' }>;
+type FraudFlaggedEvent = Extract<IntegrationEvent, { eventName: 'fraud.flagged' }>;
 
 describe('notification-event.builder (Hàm thuần dựng thông báo từ event)', () => {
   describe('buildNotificationsFromBidPlaced', () => {
@@ -391,6 +393,91 @@ describe('notification-event.builder (Hàm thuần dựng thông báo từ event
 
       expect(() =>
         buildNotificationsFromPaymentSucceeded(null as never),
+      ).toThrow(PermanentMessageError);
+    });
+  });
+
+  describe('buildNotificationsFromFraudFlagged [P07]', () => {
+    const validFraudEvent: FraudFlaggedEvent = {
+      eventId: randomUUID(),
+      eventName: 'fraud.flagged',
+      schemaVersion: 1,
+      occurredAt: '2026-12-21T10:00:00.000Z',
+      producer: 'ai',
+      aggregateId: '50000000-0000-4000-8000-000000000001',
+      aggregateVersion: 1,
+      correlationId: randomUUID(),
+      payload: {
+        caseId: '50000000-0000-4000-8000-000000000001',
+        auctionId: '20000000-0000-4000-8000-000000000001',
+        bidderId: '10000000-0000-4000-8000-000000000003',
+        score: 0.91,
+        reasons: ['bid_interval', 'seller_concentration'],
+        modelVersion: 'rules-v1',
+        flaggedAt: '2026-12-21T10:00:00.000Z',
+      },
+    };
+
+    it('tạo 1 thông báo FRAUD_ALERT cho mỗi ADMIN duy nhất với metadata chỉ chứa caseId', () => {
+      const admin1 = '10000000-0000-4000-8000-000000000001';
+      const admin2 = '10000000-0000-4000-8000-000000000008';
+
+      const drafts = buildNotificationsFromFraudFlagged(validFraudEvent, [
+        admin1,
+        admin2,
+        admin1,
+        '  ',
+      ]);
+
+      expect(drafts).toHaveLength(2);
+      expect(drafts.map((d) => d.userId)).toEqual([admin1, admin2]);
+      for (const draft of drafts) {
+        expect(draft.type).toBe('FRAUD_ALERT');
+        expect(draft.title).toBe('Cảnh báo gian lận mới cần duyệt');
+        expect(draft.metadata).toEqual({
+          caseId: validFraudEvent.payload.caseId,
+        });
+        expect(Object.keys(draft.metadata)).toEqual(['caseId']);
+        expect(draft.message).not.toContain(validFraudEvent.payload.bidderId);
+        expect(draft.message).not.toContain(validFraudEvent.payload.auctionId);
+        expect(draft.message).not.toContain('0.91');
+        expect(draft.message).not.toContain('bid_interval');
+      }
+    });
+
+    it('trả về [] khi danh sách admin hoạt động rỗng', () => {
+      expect(buildNotificationsFromFraudFlagged(validFraudEvent, [])).toEqual([]);
+    });
+
+    it('ném PermanentMessageError khi payload thiếu trường hoặc sai phạm vi score/reasons', () => {
+      expect(() =>
+        buildNotificationsFromFraudFlagged(
+          {
+            ...validFraudEvent,
+            payload: { ...validFraudEvent.payload, caseId: '' },
+          } as never,
+          ['admin-1'],
+        ),
+      ).toThrow(PermanentMessageError);
+
+      expect(() =>
+        buildNotificationsFromFraudFlagged(
+          {
+            ...validFraudEvent,
+            payload: { ...validFraudEvent.payload, score: 1.5 },
+          } as never,
+          ['admin-1'],
+        ),
+      ).toThrow(PermanentMessageError);
+
+      expect(() =>
+        buildNotificationsFromFraudFlagged(
+          {
+            ...validFraudEvent,
+            payload: { ...validFraudEvent.payload, reasons: [] },
+          } as never,
+          ['admin-1'],
+        ),
       ).toThrow(PermanentMessageError);
     });
   });

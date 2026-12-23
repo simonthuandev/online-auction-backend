@@ -26,6 +26,7 @@ Nguồn chính: [OpenAPI](../../contracts/openapi/auth.json). Dev cung cấp `GE
 | `GET /api/auth/health` | `auth_get__api_auth_health` | public  | completed |
 | `GET /internal/auth/dependencies` | `auth_get__internal_auth_dependencies` | internal  | completed |
 | `GET /internal/auth/users/{id}/contact` | `auth_get__internal_auth_users_id_contact` | internal | implemented |
+| `GET /internal/auth/notification/admin-recipients` | `auth_get__internal_auth_notification_admin-recipients` | internal | implemented |
 | `POST /api/auth/register` | `auth_post__api_auth_register` | public  | implemented |
 | `POST /api/auth/login` | `auth_post__api_auth_login` | public  | implemented |
 | `POST /api/auth/refresh` | `auth_post__api_auth_refresh` | public  | implemented |
@@ -281,6 +282,26 @@ Response 200:
 }
 ```
 Trả `404 Not Found` nếu không tìm thấy user. Với user bị khóa (`isActive: false`), endpoint vẫn trả `200` kèm `isActive: false` để service gọi tự quyết định bỏ qua gửi email.
+
+### Ví dụ API Nội bộ Lấy Danh sách UUID Admin nhận cảnh báo (`[P07]`)
+
+Endpoint nội bộ phục vụ `notification-service` lấy danh sách UUID của các tài khoản `ADMIN` đang hoạt động (`isActive: true`) trước khi ghi thông báo `FRAUD_ALERT`; được bảo vệ bằng `x-service-key: <INTERNAL_NOTIFICATION_KEY>` và **không** publish qua KrakenD Gateway, tuyệt đối không trả email, tên hoặc PII:
+
+```http
+GET /internal/auth/notification/admin-recipients HTTP/1.1
+Host: auth-service:3001
+x-service-key: <INTERNAL_NOTIFICATION_KEY>
+x-correlation-id: <correlation-uuid>
+```
+
+Response 200:
+```json
+{
+  "userIds": [
+    "10000000-0000-4000-8000-000000000001"
+  ]
+}
+```
 
 
 ## Điểm viết nghiệp vụ

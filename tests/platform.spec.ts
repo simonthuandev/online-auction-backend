@@ -19,6 +19,13 @@ import {
   InternalResponseError,
 } from '../libs/common/src/platform/internal-http.js';
 import { RMQ_BINDINGS } from '../libs/common/src/constants/rmq.constant.js';
+import {
+  EventHandlers,
+  Messaging,
+} from '../libs/common/src/platform/messaging.js';
+import type { Database } from '../libs/common/src/platform/database.js';
+import type { RmqService } from '../libs/common/src/rmq/rmq.service.js';
+import type { Realtime } from '../libs/common/src/platform/realtime.js';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 const keys = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -181,7 +188,7 @@ describe('contracts', () => {
     expect(check({ purpose: 'invalid' })).toBe(false);
     expect(check({ purpose: 'product', extra: true })).toBe(false);
   });
-  it('defines internal auth user contact route and excludes internal routes from KrakenD', () => {
+  it('defines internal auth user contact and admin recipients routes and excludes internal routes from KrakenD', () => {
     const doc = document('auth');
     const op = doc.paths['/internal/auth/users/{id}/contact']?.get;
     expect(op).toBeDefined();
@@ -189,10 +196,35 @@ describe('contracts', () => {
     expect(op?.['x-backend-path']).toBe('/internal/users/{id}/contact');
     expect(op?.['x-implementation']).toBe('implemented');
 
+    const adminRecipientsOp =
+      doc.paths['/internal/auth/notification/admin-recipients']?.get;
+    expect(adminRecipientsOp).toBeDefined();
+    expect(adminRecipientsOp?.['x-auth']).toBe('internal');
+    expect(adminRecipientsOp?.['x-backend-path']).toBe(
+      '/internal/auth/notification/admin-recipients',
+    );
+    expect(adminRecipientsOp?.['x-implementation']).toBe('implemented');
+
     const gw = gateway('docker', {});
     expect(
       gw.endpoints.some((ep) => ep.endpoint.startsWith('/internal/')),
     ).toBe(false);
+  });
+  it('includes FRAUD_ALERT in notification schema and binds fraud.flagged to queue.notification.events', () => {
+    const notifDoc = document('notification');
+    const notifTypeProp = (
+      notifDoc.components.schemas.Notification as {
+        properties: { type: { enum: string[] } };
+      }
+    ).properties.type;
+    expect(notifTypeProp.enum).toContain('FRAUD_ALERT');
+
+    const notifBinding = RMQ_BINDINGS.find((b) => b.service === 'notification');
+    expect(notifBinding?.queue).toBe('queue.notification.events');
+    expect(notifBinding?.bindings).toContainEqual([
+      'ai_exchange',
+      'fraud.flagged',
+    ]);
   });
   it('gives each consumer its own fan-out queue', () => {
     const queues = RMQ_BINDINGS.filter((x) =>
@@ -404,6 +436,126 @@ describe('internal HTTP failure policy', () => {
         delete process.env.INTERNAL_NOTIFICATION_KEY;
       else process.env.INTERNAL_NOTIFICATION_KEY = originalNotifKey;
     }
+  });
+  it('calls auth internal admin recipients endpoint with INTERNAL_NOTIFICATION_KEY and correlationId', async () => {
+    const originalAuthUrl = process.env.AUTH_SERVICE_URL;
+    const originalNotifKey = process.env.INTERNAL_NOTIFICATION_KEY;
+    process.env.AUTH_SERVICE_URL = 'http://auth-service:3001';
+    process.env.INTERNAL_NOTIFICATION_KEY = 'notif-internal-secret';
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        userIds: ['10000000-0000-4000-8000-000000000001'],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const res = await new InternalHttp().adminNotificationRecipients('corr-456');
+      expect(res.userIds).toEqual(['10000000-0000-4000-8000-000000000001']);
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://auth-service:3001/internal/auth/notification/admin-recipients',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({
+            'x-service-key': 'notif-internal-secret',
+            'x-correlation-id': 'corr-456',
+          }),
+        }),
+      );
+    } finally {
+      if (originalAuthUrl === undefined) delete process.env.AUTH_SERVICE_URL;
+      else process.env.AUTH_SERVICE_URL = originalAuthUrl;
+      if (originalNotifKey === undefined)
+        delete process.env.INTERNAL_NOTIFICATION_KEY;
+      else process.env.INTERNAL_NOTIFICATION_KEY = originalNotifKey;
+    }
+  });
+});
+
+describe('Messaging prepare hook', () => {
+  it('runs prepare before db.transaction, skips prepare on duplicate ProcessedEvent, and propagates prepare failures', async () => {
+    const order: string[] = [];
+    const handlers = new EventHandlers();
+    const prepare = vi.fn(async () => {
+      order.push('prepare');
+      return ['admin-1'];
+    });
+    const effect = vi.fn(() => {
+      order.push('effect');
+    });
+    const handler = vi.fn(async (_tx, _ev, prepared) => {
+      order.push(`handler:${JSON.stringify(prepared)}`);
+      return effect;
+    });
+    handlers.register('fraud.flagged', handler, { prepare });
+
+    const mockTx = {
+      query: vi.fn(async () => [{ eventId: 'ev-1' }]),
+      execute: vi.fn(async () => 1),
+    };
+    const mockDb: Database = {
+      query: vi.fn(async () => []),
+      execute: vi.fn(async () => 1),
+      transaction: vi.fn(async (fn) => {
+        order.push('tx-start');
+        const res = await fn(mockTx);
+        order.push('tx-end');
+        return res;
+      }),
+    };
+
+    const messaging = new Messaging(
+      mockDb,
+      {} as RmqService,
+      handlers,
+      {} as Realtime,
+    );
+
+    const event = {
+      eventId: randomUUID(),
+      eventName: 'fraud.flagged',
+      schemaVersion: 1,
+      occurredAt: new Date().toISOString(),
+      producer: 'ai',
+      aggregateId: randomUUID(),
+      aggregateVersion: 1,
+      correlationId: randomUUID(),
+      payload: {
+        caseId: randomUUID(),
+        auctionId: randomUUID(),
+        bidderId: randomUUID(),
+        score: 0.9,
+        reasons: ['bid_interval'],
+        modelVersion: 'rules-v1',
+        flaggedAt: new Date().toISOString(),
+      },
+    } as const;
+
+    await messaging.handle('queue.notification.events', event);
+    expect(order).toEqual([
+      'prepare',
+      'tx-start',
+      'handler:["admin-1"]',
+      'tx-end',
+      'effect',
+    ]);
+
+    // Replay: already in ProcessedEvent -> skip prepare and transaction
+    vi.clearAllMocks();
+    vi.mocked(mockDb.query).mockResolvedValueOnce([{ '?column?': 1 }]);
+    await messaging.handle('queue.notification.events', event);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(mockDb.transaction).not.toHaveBeenCalled();
+
+    // Transient error in prepare -> do not open transaction or write ProcessedEvent
+    vi.clearAllMocks();
+    vi.mocked(mockDb.query).mockResolvedValueOnce([]);
+    prepare.mockRejectedValueOnce(new Error('Auth down'));
+    await expect(
+      messaging.handle('queue.notification.events', event),
+    ).rejects.toThrow('Auth down');
+    expect(mockDb.transaction).not.toHaveBeenCalled();
   });
 });
 

@@ -3,6 +3,7 @@ import type {
   ProductReservation as Reservation,
   OrderPaymentContext as PaymentContext,
   AuthUserContact as UserContact,
+  AuthAdminNotificationRecipients,
 } from '../contracts/http.generated.js';
 @Injectable()
 export class InternalHttp {
@@ -62,6 +63,14 @@ export class InternalHttp {
   userContact(userId: string, correlationId: string) {
     return this.request<UserContact>(
       `${process.env.AUTH_SERVICE_URL}/internal/users/${encodeURIComponent(userId)}/contact`,
+      'GET',
+      process.env.INTERNAL_NOTIFICATION_KEY!,
+      correlationId,
+    );
+  }
+  adminNotificationRecipients(correlationId: string) {
+    return this.request<AuthAdminNotificationRecipients>(
+      `${process.env.AUTH_SERVICE_URL}/internal/auth/notification/admin-recipients`,
       'GET',
       process.env.INTERNAL_NOTIFICATION_KEY!,
       correlationId,

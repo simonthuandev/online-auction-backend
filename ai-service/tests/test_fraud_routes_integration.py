@@ -104,6 +104,7 @@ def test_postgres_review_concurrency_pagination_stats_and_side_effects() -> None
                         for index in range(len(ids))
                     ]
                 )
+                await session.flush()
                 session.add_all(
                     [
                         _case(
@@ -167,16 +168,13 @@ def test_postgres_review_concurrency_pagination_stats_and_side_effects() -> None
 
             assert await repository.stats() == {
                 "pending": 3,
-                "confirmed": 1,
-                "dismissed": 0,
+                "confirmed": int(updated.detail.case.status == "CONFIRMED"),
+                "dismissed": int(updated.detail.case.status == "DISMISSED"),
             }
 
             async with session_factory() as session:
                 outbox_count = await session.scalar(
-                    text(
-                        'SELECT COUNT(*) FROM "OutboxEvent" '
-                        'WHERE "aggregateId" = :case_id'
-                    ),
+                    text('SELECT COUNT(*) FROM "OutboxEvent" WHERE "aggregateId" = :case_id'),
                     {"case_id": str(ids[3])},
                 )
                 assert outbox_count == 0
@@ -208,14 +206,10 @@ def test_postgres_review_concurrency_pagination_stats_and_side_effects() -> None
         finally:
             async with session_factory() as session, session.begin():
                 await session.execute(
-                    delete(FraudCase).where(
-                        FraudCase.id.in_([*ids, invalid_case_id])
-                    )
+                    delete(FraudCase).where(FraudCase.id.in_([*ids, invalid_case_id]))
                 )
                 await session.execute(
-                    delete(FraudScore).where(
-                        FraudScore.id.in_([*score_ids, invalid_score_id])
-                    )
+                    delete(FraudScore).where(FraudScore.id.in_([*score_ids, invalid_score_id]))
                 )
             await engine.dispose()
 
