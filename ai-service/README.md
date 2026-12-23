@@ -852,7 +852,9 @@ Outputs:
   SHAP evidence status.
 - `results/tf03/fraud_e4_shap.csv`: deterministic RF/LightGBM explanation samples,
   top-3 positive SHAP features, reason codes, probabilities, additivity and
-  stability checks.
+  stability checks. Each sample uses the exact outer-fold model that scored it,
+  and its reported probability must match the held-out prediction. Artifact
+  thresholds are compared separately in E4.
 - `results/tf03/fraud_e1_e2_e3_comparison.csv`: paired fold differences and a
   conservative conclusion. A model is called better only when the mean
   difference exceeds the fold standard deviation; otherwise the result is

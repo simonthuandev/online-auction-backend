@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import random
 from dataclasses import replace
 from pathlib import Path
@@ -95,6 +96,7 @@ def test_fixture_comparison_has_shared_folds_and_reproducible_outputs(
 
     assert first.result_rows == second.result_rows
     assert first.comparison_rows == second.comparison_rows
+    assert first.shap_rows == second.shap_rows
     assert first.config_payload == second.config_payload
     assert len(first.fold_evaluations) == len(second.fold_evaluations)
     for left, right in zip(
@@ -114,6 +116,25 @@ def test_fixture_comparison_has_shared_folds_and_reproducible_outputs(
     dataset = load_uci_dataset(csv_path)
     assert dataset.feature_names == FEATURE_NAMES
     assert all(id_column not in dataset.feature_names for id_column in UCI_ID_COLUMNS)
+    assert {row["experiment"] for row in first.shap_rows} == {"E2", "E3"}
+    for row in first.shap_rows:
+        evaluation = next(
+            item
+            for item in first.fold_evaluations
+            if item.experiment == row["experiment"]
+            and item.feature_mode == "full"
+            and item.fold == int(row["fold"])
+        )
+        test_index = dataset.record_ids.index(row["record_id"])
+        row_index = evaluation.test_indices.index(test_index)
+        assert float(row["probability"]) == evaluation.probabilities[row_index]
+        assert int(row["fold_prediction"]) == int(
+            float(row["probability"]) >= float(row["fold_threshold"])
+        )
+        assert row["explanation_source"] == "outer_fold_model"
+        assert row["additivity_ok"] == row["shap_stable"] == "true"
+        assert len(json.loads(row["reason_codes"])) <= 3
+        assert row["id_columns_present"] == "false"
     for experiment in ("E1", "E2", "E3"):
         full = [
             item

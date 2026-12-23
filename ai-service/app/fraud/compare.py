@@ -40,7 +40,6 @@ from app.fraud.reasons import SHAP_REASON_BY_FEATURE
 from app.fraud.train import (
     DEFAULT_N_SPLITS,
     DEFAULT_SEED,
-    E1_MODEL_VERSION,
     FoldSplit,
     TrainConfig,
     TreeTrainConfig,
@@ -60,8 +59,6 @@ FeatureMode = Literal["full", "runtime"]
 E1_MODEL_NAME = "logistic_regression"
 E2_MODEL_NAME = "random_forest"
 E3_MODEL_NAME = "lightgbm"
-E2_MODEL_VERSION = "rf-3e24ffb-f23a8d4e33c2"
-E3_MODEL_VERSION = "lgbm-3e24ffb-fa619d1d6b9f"
 DEFAULT_INNER_N_SPLITS = 3
 DEFAULT_N_ESTIMATORS = 300
 THRESHOLD_STRATEGY = "validation_max_f1"
@@ -117,6 +114,7 @@ RESULT_CSV_FIELDNAMES: tuple[str, ...] = (
     "shap_values",
     "reason_codes",
     "reason_mode",
+    "explanation_source",
     "artifact_validation_issues",
 )
 
@@ -153,6 +151,7 @@ SHAP_CSV_FIELDNAMES: tuple[str, ...] = (
     "reason_mapping_valid",
     "id_columns_present",
     "reason_mode",
+    "explanation_source",
     "seed",
     "commit_hash",
     "data_manifest_hash",
@@ -186,6 +185,7 @@ class FoldEvaluation:
     probabilities: NDArray[np.float64]
     threshold: float
     validation_rows: int
+    pipeline: Pipeline
 
 
 @dataclass(frozen=True)
@@ -195,7 +195,6 @@ class ArtifactRecord:
     threshold: float
     shap_compatible: bool
     runtime_compatible: bool
-    pipeline: Pipeline
     issues: tuple[str, ...]
 
 
@@ -418,6 +417,7 @@ def evaluate_model(
                 probabilities=probabilities,
                 threshold=threshold,
                 validation_rows=len(train_indices),
+                pipeline=pipeline,
             )
         )
     return tuple(evaluations)
@@ -431,13 +431,8 @@ def _model_name(experiment: Experiment) -> str:
     return E3_MODEL_NAME
 
 
-def _model_version(experiment: Experiment, artifacts: dict[Experiment, ArtifactRecord]) -> str:
-    if experiment == "E1":
-        return E1_MODEL_VERSION
-    artifact = artifacts.get(experiment)
-    if artifact is not None:
-        return artifact.model_version
-    return E2_MODEL_VERSION if experiment == "E2" else E3_MODEL_VERSION
+def _model_version(experiment: Experiment, config_hash: str) -> str:
+    return f"tf03-{experiment.lower()}-{config_hash[:12]}"
 
 
 def _artifact_threshold(
@@ -836,7 +831,7 @@ def _select_shap_samples(
 def _shap_row(
     *,
     experiment: Experiment,
-    artifact: ArtifactRecord,
+    config_hash: str,
     dataset: UciDataset,
     sample: tuple[int, int, str],
     evaluation: FoldEvaluation,
@@ -845,34 +840,29 @@ def _shap_row(
 ) -> dict[str, str]:
     test_index, fold, sample_key = sample
     feature_vector = dataset.features[test_index]
-    if artifact.shap_compatible:
-        first = explain_shap(artifact.pipeline, feature_vector)
-        second = explain_shap(artifact.pipeline, feature_vector)
-        features, values, reasons, additivity_error, probability = first
-        stable = (
-            features == second[0]
-            and np.allclose(values, second[1], rtol=1e-10, atol=1e-12)
-            and reasons == second[2]
-        )
-        reason_mode = "shap"
-    else:
-        features = ()
-        values = ()
-        reasons = ()
-        additivity_error = 0.0
-        probability = float(artifact.pipeline.predict_proba(feature_vector.reshape(1, -1))[0, 1])
-        stable = False
-        reason_mode = "rules"
+    first = explain_shap(evaluation.pipeline, feature_vector)
+    second = explain_shap(evaluation.pipeline, feature_vector)
+    features, values, reasons, additivity_error, probability = first
+    stable = (
+        features == second[0]
+        and np.allclose(values, second[1], rtol=1e-10, atol=1e-12)
+        and reasons == second[2]
+    )
 
     row_index = evaluation.test_indices.index(test_index)
     y_true = int(evaluation.y_true[row_index])
-    fold_prediction = int(evaluation.probabilities[row_index] >= evaluation.threshold)
+    fold_probability = float(evaluation.probabilities[row_index])
+    if not math.isclose(probability, fold_probability, rel_tol=1e-10, abs_tol=1e-12):
+        raise ValueError(f"SHAP probability does not match fold prediction for {sample_key}")
+    fold_prediction = int(fold_probability >= evaluation.threshold)
     reason_mapping_valid = all(reason in set(SHAP_REASON_BY_FEATURE.values()) for reason in reasons)
     id_columns_present = any(name in UCI_ID_COLUMNS for name in features)
+    if additivity_error > 1e-5 or not stable or not reason_mapping_valid or id_columns_present:
+        raise ValueError(f"Invalid SHAP explanation for {experiment} fold {fold}, row {sample_key}")
     return {
         "experiment": experiment,
         "model": _model_name(experiment),
-        "modelVersion": artifact.model_version,
+        "modelVersion": _model_version(experiment, config_hash),
         "sample_key": sample_key,
         "record_id": dataset.record_ids[test_index],
         "auction_id": dataset.auction_ids[test_index],
@@ -880,8 +870,8 @@ def _shap_row(
         "fold": str(fold),
         "y_true": str(y_true),
         "fold_prediction": str(fold_prediction),
-        "fold_threshold": _format_float(evaluation.threshold),
-        "probability": _format_float(probability),
+        "fold_threshold": format(evaluation.threshold, ".17g"),
+        "probability": format(fold_probability, ".17g"),
         "top_features": json.dumps(features),
         "shap_values": json.dumps(values),
         "reason_codes": json.dumps(reasons),
@@ -891,7 +881,8 @@ def _shap_row(
         "shap_stable": str(stable).lower(),
         "reason_mapping_valid": str(reason_mapping_valid).lower(),
         "id_columns_present": str(id_columns_present).lower(),
-        "reason_mode": reason_mode,
+        "reason_mode": "shap",
+        "explanation_source": "outer_fold_model",
         "seed": str(seed),
         "commit_hash": commit_hash,
         "data_manifest_hash": dataset.dataset_sha256,
@@ -1015,7 +1006,6 @@ def _validate_artifact(
         threshold=float(threshold),
         shap_compatible=shap_compatible,
         runtime_compatible=runtime_compatible,
-        pipeline=pipeline,
         issues=tuple(issues),
     )
 
@@ -1046,14 +1036,13 @@ def _e4_shap_rows(
     *,
     dataset: UciDataset,
     evaluations: dict[tuple[Experiment, FeatureMode], tuple[FoldEvaluation, ...]],
-    artifacts: dict[Experiment, ArtifactRecord],
+    config_hash: str,
     seed: int,
     commit_hash: str,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for experiment in ("E2", "E3"):
         experiment_typed = cast(Experiment, experiment)
-        artifact = artifacts[experiment_typed]
         full_evaluations = evaluations[(experiment_typed, "full")]
         samples = _select_shap_samples(dataset, full_evaluations, seed=seed)
         for sample in samples:
@@ -1061,7 +1050,7 @@ def _e4_shap_rows(
             rows.append(
                 _shap_row(
                     experiment=experiment_typed,
-                    artifact=artifact,
+                    config_hash=config_hash,
                     dataset=dataset,
                     sample=sample,
                     evaluation=evaluation,
@@ -1116,6 +1105,7 @@ def _e4_result_rows(
                 "shap_values": shap_row["shap_values"],
                 "reason_codes": shap_row["reason_codes"],
                 "reason_mode": shap_row["reason_mode"],
+                "explanation_source": shap_row["explanation_source"],
             }
         )
         rows.append(row)
@@ -1203,7 +1193,7 @@ def run_comparison(
                 config=config,
             )
             evaluations[(experiment_typed, feature_mode_typed)] = fold_evaluations
-            model_version = _model_version(experiment_typed, artifacts)
+            model_version = _model_version(experiment_typed, config_hash)
             artifact_threshold = _artifact_threshold(experiment_typed, artifacts)
             shap_compatible = (
                 artifacts[experiment_typed].shap_compatible
@@ -1238,16 +1228,12 @@ def run_comparison(
         if artifacts
         else []
     )
-    shap_rows = (
-        _e4_shap_rows(
-            dataset=dataset,
-            evaluations=evaluations,
-            artifacts=artifacts,
-            seed=config.seed,
-            commit_hash=commit_hash,
-        )
-        if artifacts
-        else []
+    shap_rows = _e4_shap_rows(
+        dataset=dataset,
+        evaluations=evaluations,
+        config_hash=config_hash,
+        seed=config.seed,
+        commit_hash=commit_hash,
     )
     e4_rows = threshold_rows + _e4_result_rows(
         shap_rows,
