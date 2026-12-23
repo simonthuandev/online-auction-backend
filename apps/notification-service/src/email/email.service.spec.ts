@@ -205,6 +205,31 @@ describe('Email Templates & EmailService (Unit Tests)', () => {
       expect(rendered.html).toContain('1.500.000 VND');
       expect(rendered.html).not.toContain('secret-new-bidder');
     });
+
+    it('renders FRAUD_ALERT with caseId only and excludes sensitive fraud fields', () => {
+      const rendered = renderNotificationEmail(recipient, {
+        id: 'notif-6',
+        type: 'FRAUD_ALERT',
+        title: 'Cảnh báo gian lận mới cần duyệt',
+        message: 'Hệ thống AI phát hiện nghi ngờ gian lận.',
+        metadata: {
+          caseId: 'case-12345',
+          bidderId: 'secret-bidder-id',
+          score: 0.95,
+          reasons: ['bid_interval'],
+        },
+        createdAt: '2026-12-21T10:00:00.000Z',
+      });
+
+      expect(rendered.subject).toBe(
+        '[Online Auction] Cảnh báo gian lận mới cần duyệt',
+      );
+      expect(rendered.html).toContain('case-12345');
+      expect(rendered.text).toContain('case-12345');
+      expect(rendered.html).not.toContain('secret-bidder-id');
+      expect(rendered.html).not.toContain('0.95');
+      expect(rendered.html).not.toContain('bid_interval');
+    });
   });
 
   describe('Provider & policy checks', () => {
@@ -249,6 +274,7 @@ describe('Email Templates & EmailService (Unit Tests)', () => {
 
       process.env.EMAIL_NOTIFY_OUTBID = 'true';
       expect(emailService.shouldSendForType('OUTBID')).toBe(true);
+      expect(emailService.shouldSendForType('FRAUD_ALERT')).toBe(true);
       await expect(
         emailService.sendNotificationEmail(recipient, outbidNotification),
       ).resolves.toEqual({ sent: true });

@@ -16,6 +16,10 @@ export type PaymentSucceededEvent = Extract<
   IntegrationEvent,
   { eventName: 'payment.succeeded' }
 >;
+export type FraudFlaggedEvent = Extract<
+  IntegrationEvent,
+  { eventName: 'fraud.flagged' }
+>;
 
 export interface NotificationDraft {
   userId: string;
@@ -278,4 +282,99 @@ export function buildNotificationsFromPaymentSucceeded(
       },
     },
   ];
+}
+
+/**
+ * Kiểm tra cấu trúc sự kiện fraud.flagged theo contracts/events/fraud.flagged.v1.json.
+ * Lỗi schema/thiếu trường bắt buộc -> ném PermanentMessageError để đưa vào DLQ.
+ */
+export function validateFraudFlaggedEvent(
+  event: IntegrationEvent,
+): FraudFlaggedEvent {
+  if (!event || typeof event !== 'object') {
+    throw new PermanentMessageError('INVALID_EVENT: Event is missing');
+  }
+  if (event.eventName !== 'fraud.flagged') {
+    throw new PermanentMessageError(
+      `INVALID_EVENT_NAME: Expected fraud.flagged but got ${event.eventName}`,
+    );
+  }
+
+  const payload = (event as FraudFlaggedEvent).payload;
+  if (!payload || typeof payload !== 'object') {
+    throw new PermanentMessageError('INVALID_EVENT_PAYLOAD: Payload is missing');
+  }
+
+  const {
+    caseId,
+    auctionId,
+    bidderId,
+    score,
+    reasons,
+    modelVersion,
+    flaggedAt,
+  } = payload;
+
+  const hasNonEmptyStrings = [
+    caseId,
+    auctionId,
+    bidderId,
+    modelVersion,
+    flaggedAt,
+  ].every((val) => typeof val === 'string' && val.trim().length > 0);
+
+  if (
+    !hasNonEmptyStrings ||
+    typeof score !== 'number' ||
+    !Number.isFinite(score) ||
+    score < 0 ||
+    score > 1 ||
+    !Array.isArray(reasons) ||
+    reasons.length === 0 ||
+    !reasons.every((r) => typeof r === 'string' && r.trim().length > 0)
+  ) {
+    throw new PermanentMessageError(
+      'INVALID_EVENT_PAYLOAD: Invalid or missing fields in fraud.flagged',
+    );
+  }
+
+  return event as FraudFlaggedEvent;
+}
+
+/**
+ * Hàm thuần tạo danh sách thông báo FRAUD_ALERT cho từng ADMIN đang hoạt động.
+ * - Chỉ gửi thông báo chung kèm metadata { caseId } theo D01.
+ * - Tuyệt đối không lộ bidderId, score, reasons, modelVersion, auctionId hay thông tin duyệt.
+ */
+export function buildNotificationsFromFraudFlagged(
+  event: IntegrationEvent,
+  adminUserIds: string[],
+): NotificationDraft[] {
+  const validEvent = validateFraudFlaggedEvent(event);
+
+  if (!Array.isArray(adminUserIds)) {
+    throw new PermanentMessageError(
+      'INVALID_ADMIN_RECIPIENTS: adminUserIds must be an array',
+    );
+  }
+
+  const uniqueAdminIds = [
+    ...new Set(
+      adminUserIds
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    ),
+  ];
+
+  return uniqueAdminIds.map((userId) => ({
+    userId,
+    type: 'FRAUD_ALERT',
+    title: 'Cảnh báo gian lận mới cần duyệt',
+    message:
+      'Hệ thống AI vừa phát hiện một trường hợp nghi ngờ gian lận cần quản trị viên xem xét.',
+    metadata: {
+      caseId: validEvent.payload.caseId,
+    },
+  }));
 }

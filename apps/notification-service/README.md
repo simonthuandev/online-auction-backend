@@ -132,6 +132,7 @@ Consumer lắng nghe hàng đợi `queue.notification.events` từ RabbitMQ đ�
 | `auction.ended` | `winnerId !== null` (Có người thắng cuộc) | `AUCTION_ENDED` | `sellerId` | Tiêu đề: "Phiên đấu giá đã kết thúc". `metadata`: `{ auctionId, productId, finalPrice, currency }`. Không chứa `winnerId`. |
 | `auction.ended` | `winnerId === null` (Không có người thắng) | `AUCTION_ENDED` | `sellerId` | Tiêu đề: "Phiên đấu giá đã kết thúc" (nêu rõ không có người trả giá thành công). `metadata`: `{ auctionId, productId }`. |
 | `payment.succeeded` | Mọi trường hợp | `PAYMENT_SUCCESS` | `userId` | Tiêu đề: "Thanh toán thành công!". `metadata`: `{ orderId, paymentId, paymentMethod }`. Tuyệt đối không chứa `transactionId`, `providerResponse`, token hay bí mật thanh toán. |
+| `fraud.flagged` | Mỗi `ADMIN` có `isActive = true` | `FRAUD_ALERT` | Danh sách UUID từ `GET /internal/auth/notification/admin-recipients` | Tiêu đề: "Cảnh báo gian lận mới cần duyệt". Nội dung chung; `metadata`: `{ caseId }`. Không chứa `bidderId`, `score`, `reasons`, `modelVersion`, `auctionId` hay thông tin duyệt. |
 
 #### Nguyên tắc ghi Database & Chống trùng (Idempotency):
 - Ghi trực tiếp trong cùng giao dịch `tx` được platform cung cấp.
@@ -245,7 +246,9 @@ Payload phát qua socket (`notification:new` tới room `user:10000000-0000-4000
 `NotificationConsumer` tự động gửi email thông báo **bất đồng bộ, best-effort sau khi transaction DB đã commit thành công** và đã phát Socket.IO:
 - **Ranh giới dữ liệu:** `notification_db` không lưu `email`/`name`. Sau commit, consumer lấy danh sách `userId` duy nhất từ các bản ghi vừa insert và gọi `GET /internal/users/{id}/contact` sang `auth-service` qua `InternalHttp.userContact` (header `x-service-key: INTERNAL_NOTIFICATION_KEY`). Chỉ gửi nếu `contact.isActive === true`.
 - **Cô lập lỗi:** Lỗi gọi `auth-service` (`404`/timeout) hay lỗi Resend/SMTP đều được bắt và ghi log warning độc lập, **không bao giờ** làm rollback DB, chặn Socket.IO, kích hoạt retry RabbitMQ hay đẩy message vào DLQ.
-- **Template HTML tiếng Việt & bảo mật:** Render nội dung HTML + plain-text cho `AUCTION_WON`, `AUCTION_ENDED`, `PAYMENT_SUCCESS`, `OUTBID`; escape toàn bộ dữ liệu động chống XSS và lọc whitelist metadata (không bao giờ lộ `transactionId`, secret thanh toán, `newBidderId` hay ID người dùng khác).
+- `NotificationConsumer` tự động gửi email thông báo **bất đồng bộ, best-effort sau khi transaction DB đã commit thành công** và đã phát Socket.IO (hỗ trợ cả `FRAUD_ALERT` khi `EMAIL_PROVIDER` được bật, chỉ hiển thị `caseId`).
+- **Tra cứu Admin cho `fraud.flagged` (`[P07]`):** `prepareFraudFlagged` kiểm tra schema event trước rồi gọi `GET /internal/auth/notification/admin-recipients` qua `InternalHttp.adminNotificationRecipients` **ngoài** DB transaction (nhờ hook `prepare` trong `Messaging.handle`, có fast-path check `ProcessedEvent` để không gọi thừa khi replay). Lỗi từ Auth tự động kích hoạt retry RabbitMQ.
+- **Template HTML tiếng Việt & bảo mật:** Render nội dung HTML + plain-text cho `AUCTION_WON`, `AUCTION_ENDED`, `PAYMENT_SUCCESS`, `OUTBID`, `FRAUD_ALERT`; escape toàn bộ dữ liệu động chống XSS và lọc whitelist metadata (không bao giờ lộ `transactionId`, secret thanh toán, `newBidderId`, `bidderId`, `score`, `reasons` hay ID người dùng khác).
 - **Cấu hình Provider (`EMAIL_PROVIDER`):**
   - `disabled` (mặc định, dùng cho CI): bỏ qua gửi email và không gọi `auth-service`.
   - `resend`: gọi `POST https://api.resend.com/emails` với `RESEND_API_KEY` và `EMAIL_FROM` (hỗ trợ subdomain riêng đã verify DNS, chạy trực tiếp từ `localhost`).

@@ -172,5 +172,10 @@ export class ServiceHandlers implements OnModuleInit {
         return this.users.getContactById(targetUserId);
       },
     );
+
+    this.http.register(
+      'auth_get__internal_auth_notification_admin-recipients',
+      async () => this.users.getActiveAdminRecipientIds(),
+    );
   }
 }

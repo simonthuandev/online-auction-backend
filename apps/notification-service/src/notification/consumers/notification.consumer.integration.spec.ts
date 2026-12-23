@@ -18,6 +18,7 @@ import type { EmailService } from '../../email/email.service.js';
 type BidPlacedEvent = Extract<IntegrationEvent, { eventName: 'bid.placed' }>;
 type AuctionEndedEvent = Extract<IntegrationEvent, { eventName: 'auction.ended' }>;
 type PaymentSucceededEvent = Extract<IntegrationEvent, { eventName: 'payment.succeeded' }>;
+type FraudFlaggedEvent = Extract<IntegrationEvent, { eventName: 'fraud.flagged' }>;
 
 if (integrationEnabled) loadEnv();
 
@@ -36,6 +37,7 @@ describe.skipIf(!integrationEnabled)(
     };
     const mockInternalHttp = {
       userContact: vi.fn(),
+      adminNotificationRecipients: vi.fn(),
     };
     const mockEmailService = {
       isEnabled: vi.fn().mockReturnValue(false),
@@ -461,6 +463,100 @@ describe.skipIf(!integrationEnabled)(
         expect(rows).toHaveLength(1);
         expect(rows[0].userId).toBe(event.payload.userId);
         expect(rows[0].type).toBe('PAYMENT_SUCCESS');
+      });
+    });
+
+    describe('fraud.flagged integration [P07]', () => {
+      it('tạo FRAUD_ALERT cho nhiều ADMIN, replay không trùng, rollback và socket sau commit', async () => {
+        const eventId = randomUUID();
+        createdEventIds.push(eventId);
+        mockRealtime.publishNotification.mockClear();
+
+        const admin1 = randomUUID();
+        const admin2 = randomUUID();
+        const caseId = randomUUID();
+
+        const event: FraudFlaggedEvent = {
+          eventId,
+          eventName: 'fraud.flagged',
+          schemaVersion: 1,
+          occurredAt: new Date().toISOString(),
+          producer: 'ai',
+          aggregateId: caseId,
+          aggregateVersion: 1,
+          correlationId: randomUUID(),
+          payload: {
+            caseId,
+            auctionId: randomUUID(),
+            bidderId: randomUUID(),
+            score: 0.92,
+            reasons: ['bid_interval'],
+            modelVersion: 'rules-v1',
+            flaggedAt: new Date().toISOString(),
+          },
+        };
+
+        mockInternalHttp.adminNotificationRecipients.mockResolvedValueOnce({
+          userIds: [admin1, admin2],
+        });
+        const preloaded = await consumer.prepareFraudFlagged(event);
+
+        let effect1: (() => void) | void;
+        await db.transaction(async (tx) => {
+          effect1 = await consumer.handleFraudFlagged(tx, event, preloaded);
+          expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
+        });
+        expect(typeof effect1).toBe('function');
+        effect1!();
+
+        expect(mockRealtime.publishNotification).toHaveBeenCalledTimes(2);
+        expect(mockRealtime.publishNotification).toHaveBeenCalledWith(
+          admin1,
+          expect.objectContaining({
+            type: 'FRAUD_ALERT',
+            metadata: { caseId },
+          }),
+        );
+
+        // Replay cùng eventId -> 0 dòng insert -> effect2 undefined
+        let effect2: (() => void) | void;
+        await db.transaction(async (tx) => {
+          effect2 = await consumer.handleFraudFlagged(tx, event, [admin1, admin2]);
+        });
+        expect(effect2).toBeUndefined();
+
+        const { rows } = await pool.query(
+          'SELECT "userId", type, metadata FROM "Notification" WHERE "sourceEventId" = $1 ORDER BY "userId"',
+          [eventId],
+        );
+        expect(rows).toHaveLength(2);
+        for (const row of rows) {
+          expect(row.type).toBe('FRAUD_ALERT');
+          expect(row.metadata).toEqual({ caseId });
+        }
+
+        // Rollback khi transaction lỗi
+        const rollbackEventId = randomUUID();
+        createdEventIds.push(rollbackEventId);
+        mockRealtime.publishNotification.mockClear();
+
+        await expect(
+          db.transaction(async (tx) => {
+            await consumer.handleFraudFlagged(
+              tx,
+              { ...event, eventId: rollbackEventId },
+              [admin1],
+            );
+            throw new Error('SIMULATED_FRAUD_ROLLBACK');
+          }),
+        ).rejects.toThrow('SIMULATED_FRAUD_ROLLBACK');
+
+        const { rows: rolledBackRows } = await pool.query(
+          'SELECT * FROM "Notification" WHERE "sourceEventId" = $1',
+          [rollbackEventId],
+        );
+        expect(rolledBackRows).toHaveLength(0);
+        expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
       });
     });
   },

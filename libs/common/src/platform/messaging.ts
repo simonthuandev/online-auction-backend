@@ -14,17 +14,35 @@ import {
   type IntegrationEvent,
 } from './contracts.js';
 import { Realtime } from './realtime.js';
-export type BusinessHandler = (
+export type BusinessHandler<TPrepared = unknown> = (
   tx: Transaction,
   event: IntegrationEvent,
+  prepared?: TPrepared,
 ) => Promise<void | (() => void | Promise<void>)>;
+export type EventHandlerOptions<TPrepared = unknown> = {
+  prepare?: (event: IntegrationEvent) => Promise<TPrepared>;
+};
+interface EventHandlerEntry {
+  handler: BusinessHandler;
+  prepare?: (event: IntegrationEvent) => Promise<unknown>;
+}
 @Injectable()
 export class EventHandlers {
-  private handlers = new Map<string, BusinessHandler>();
-  register(name: IntegrationEvent['eventName'], handler: BusinessHandler) {
-    this.handlers.set(name, handler);
+  private handlers = new Map<string, EventHandlerEntry>();
+  register<TPrepared = unknown>(
+    name: IntegrationEvent['eventName'],
+    handler: BusinessHandler<TPrepared>,
+    options?: EventHandlerOptions<TPrepared>,
+  ) {
+    this.handlers.set(name, {
+      handler: handler as BusinessHandler,
+      prepare: options?.prepare,
+    });
   }
   get(name: string) {
+    return this.handlers.get(name)?.handler;
+  }
+  getEntry(name: string) {
     return this.handlers.get(name);
   }
 }
@@ -73,9 +91,32 @@ export class Messaging implements OnApplicationBootstrap, OnModuleDestroy {
   async handle(consumerName: string, event: IntegrationEvent) {
     if (event.demo && process.env.PLATFORM_DEMO_ENABLED !== 'true')
       throw new PermanentMessageError('DEMO_DISABLED');
-    const handler = this.handlers.get(event.eventName);
-    if (!event.demo && !handler)
+    const entry = this.handlers.getEntry(event.eventName);
+    if (!event.demo && !entry)
       throw new PermanentMessageError('FEATURE_NOT_IMPLEMENTED');
+    let prepared: unknown;
+    if (!event.demo && entry?.prepare) {
+      const alreadyProcessed = await this.db.query(
+        'SELECT 1 FROM "ProcessedEvent" WHERE "consumerName"=$1 AND "eventId"=$2',
+        consumerName,
+        event.eventId,
+      );
+      if (alreadyProcessed.length) {
+        console.log(
+          JSON.stringify({
+            service: process.env.SERVICE_NAME,
+            consumer: consumerName,
+            eventId: event.eventId,
+            eventName: event.eventName,
+            aggregateId: event.aggregateId,
+            correlationId: event.correlationId,
+            applied: false,
+          }),
+        );
+        return;
+      }
+      prepared = await entry.prepare(event);
+    }
     let applied = false;
     const committed: { effect?: () => void | Promise<void> } = {};
     await this.db.transaction(async (tx) => {
@@ -108,7 +149,7 @@ export class Messaging implements OnApplicationBootstrap, OnModuleDestroy {
           event.eventName,
           JSON.stringify(event),
         );
-      } else committed.effect = (await handler!(tx, event)) || undefined;
+      } else committed.effect = (await entry!.handler(tx, event, prepared)) || undefined;
       applied = true;
     });
     if (applied && committed.effect) {
@@ -152,9 +193,11 @@ export class Messaging implements OnApplicationBootstrap, OnModuleDestroy {
               ? 'OUTBID'
               : event.eventName === 'payment.succeeded'
                 ? 'PAYMENT_SUCCESS'
-                : p.winnerId
-                  ? 'AUCTION_WON'
-                  : 'AUCTION_ENDED',
+                : event.eventName === 'fraud.flagged'
+                  ? 'FRAUD_ALERT'
+                  : p.winnerId
+                    ? 'AUCTION_WON'
+                    : 'AUCTION_ENDED',
           metadata: { demoRunId: event.demo.runId },
           createdAt: event.occurredAt,
         });

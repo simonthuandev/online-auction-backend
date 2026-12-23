@@ -14,12 +14,16 @@ import type { EmailService } from '../../email/email.service.js';
 type BidPlacedEvent = Extract<IntegrationEvent, { eventName: 'bid.placed' }>;
 type AuctionEndedEvent = Extract<IntegrationEvent, { eventName: 'auction.ended' }>;
 type PaymentSucceededEvent = Extract<IntegrationEvent, { eventName: 'payment.succeeded' }>;
+type FraudFlaggedEvent = Extract<IntegrationEvent, { eventName: 'fraud.flagged' }>;
 
 describe('NotificationConsumer Unit Tests', () => {
   let consumer: NotificationConsumer;
   let mockTx: Transaction;
   let mockRealtime: { publishNotification: ReturnType<typeof vi.fn> };
-  let mockInternalHttp: { userContact: ReturnType<typeof vi.fn> };
+  let mockInternalHttp: {
+    userContact: ReturnType<typeof vi.fn>;
+    adminNotificationRecipients: ReturnType<typeof vi.fn>;
+  };
   let mockEmailService: {
     isEnabled: ReturnType<typeof vi.fn>;
     shouldSendForType: ReturnType<typeof vi.fn>;
@@ -75,6 +79,7 @@ describe('NotificationConsumer Unit Tests', () => {
     };
     mockInternalHttp = {
       userContact: vi.fn(),
+      adminNotificationRecipients: vi.fn(),
     };
     mockEmailService = {
       isEnabled: vi.fn().mockReturnValue(false),
@@ -717,6 +722,175 @@ describe('NotificationConsumer Unit Tests', () => {
       expect(callback).toBeUndefined();
       expect(mockInternalHttp.userContact).not.toHaveBeenCalled();
       expect(mockEmailService.sendNotificationEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('prepareFraudFlagged & handleFraudFlagged [P07]', () => {
+    const validFraudEvent: FraudFlaggedEvent = {
+      eventId: '50000000-0000-4000-8000-000000000001',
+      eventName: 'fraud.flagged',
+      schemaVersion: 1,
+      occurredAt: '2026-12-21T10:00:00.000Z',
+      producer: 'ai',
+      aggregateId: '60000000-0000-4000-8000-000000000001',
+      aggregateVersion: 1,
+      correlationId: randomUUID(),
+      payload: {
+        caseId: '60000000-0000-4000-8000-000000000001',
+        auctionId: '20000000-0000-4000-8000-000000000001',
+        bidderId: '10000000-0000-4000-8000-000000000003',
+        score: 0.87,
+        reasons: ['bid_interval'],
+        modelVersion: 'rules-v1',
+        flaggedAt: '2026-12-21T10:00:00.000Z',
+      },
+    };
+
+    it('prepareFraudFlagged gọi Auth internal admin-recipients ngoài transaction và ném lỗi khi Auth lỗi', async () => {
+      mockInternalHttp.adminNotificationRecipients.mockResolvedValueOnce({
+        userIds: ['admin-1', 'admin-2'],
+      });
+
+      const ids = await consumer.prepareFraudFlagged(validFraudEvent);
+      expect(ids).toEqual(['admin-1', 'admin-2']);
+      expect(mockInternalHttp.adminNotificationRecipients).toHaveBeenCalledWith(
+        validFraudEvent.correlationId,
+      );
+
+      mockInternalHttp.adminNotificationRecipients.mockRejectedValueOnce(
+        new Error('Auth unavailable'),
+      );
+      await expect(consumer.prepareFraudFlagged(validFraudEvent)).rejects.toThrow(
+        'Auth unavailable',
+      );
+    });
+
+    it('prepareFraudFlagged ném PermanentMessageError cho payload sai mà không gọi Auth', async () => {
+      await expect(
+        consumer.prepareFraudFlagged({
+          ...validFraudEvent,
+          payload: { ...validFraudEvent.payload, caseId: '' },
+        } as never),
+      ).rejects.toThrow(PermanentMessageError);
+
+      expect(mockInternalHttp.adminNotificationRecipients).not.toHaveBeenCalled();
+    });
+
+    it('ghi FRAUD_ALERT cho từng admin trong tx và phát socket + email sau commit', async () => {
+      const admin1 = '10000000-0000-4000-8000-000000000001';
+      const admin2 = '10000000-0000-4000-8000-000000000008';
+
+      const record1: NotificationRecord = {
+        id: randomUUID(),
+        userId: admin1,
+        sourceEventId: validFraudEvent.eventId,
+        title: 'Cảnh báo gian lận mới cần duyệt',
+        message: 'Hệ thống AI vừa phát hiện một trường hợp nghi ngờ gian lận cần quản trị viên xem xét.',
+        type: 'FRAUD_ALERT',
+        isRead: false,
+        metadata: { caseId: validFraudEvent.payload.caseId },
+        createdAt: new Date('2026-12-21T10:00:01.000Z'),
+      };
+      const record2: NotificationRecord = {
+        ...record1,
+        id: randomUUID(),
+        userId: admin2,
+      };
+
+      vi.mocked(mockTx.query)
+        .mockResolvedValueOnce([record1])
+        .mockResolvedValueOnce([record2]);
+
+      mockEmailService.isEnabled.mockReturnValue(true);
+      mockInternalHttp.userContact
+        .mockResolvedValueOnce({
+          id: admin1,
+          email: 'admin1@simonthuan.dev',
+          name: 'Admin One',
+          isActive: true,
+        })
+        .mockResolvedValueOnce({
+          id: admin2,
+          email: 'admin2@simonthuan.dev',
+          name: 'Admin Two',
+          isActive: true,
+        });
+
+      const callback = await consumer.handleFraudFlagged(
+        mockTx,
+        validFraudEvent,
+        [admin1, admin2],
+      );
+
+      expect(mockInternalHttp.adminNotificationRecipients).not.toHaveBeenCalled();
+      expect(mockTx.query).toHaveBeenCalledTimes(2);
+      const [sql, ...params] = vi.mocked(mockTx.query).mock.calls[0];
+      expect(sql).toContain('INSERT INTO "Notification"');
+      expect(params[5]).toBe('FRAUD_ALERT');
+      expect(JSON.parse(String(params[6]))).toEqual({
+        caseId: validFraudEvent.payload.caseId,
+      });
+
+      // Chưa phát socket/email trước khi commit
+      expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
+      expect(mockEmailService.sendNotificationEmail).not.toHaveBeenCalled();
+
+      expect(typeof callback).toBe('function');
+      callback!();
+
+      expect(mockRealtime.publishNotification).toHaveBeenCalledTimes(2);
+      expect(mockRealtime.publishNotification).toHaveBeenCalledWith(
+        admin1,
+        expect.objectContaining({
+          type: 'FRAUD_ALERT',
+          metadata: { caseId: validFraudEvent.payload.caseId },
+        }),
+      );
+
+      await vi.waitFor(() => {
+        expect(mockEmailService.sendNotificationEmail).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('không phát socket khi replay (0 dòng insert) và cô lập lỗi socket giữa các admin', async () => {
+      vi.mocked(mockTx.query)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      const replayCb = await consumer.handleFraudFlagged(
+        mockTx,
+        validFraudEvent,
+        ['admin-1', 'admin-2'],
+      );
+      expect(replayCb).toBeUndefined();
+      expect(mockRealtime.publishNotification).not.toHaveBeenCalled();
+
+      const r1: NotificationRecord = {
+        id: randomUUID(),
+        userId: 'admin-1',
+        sourceEventId: validFraudEvent.eventId,
+        title: 'T1',
+        message: 'M1',
+        type: 'FRAUD_ALERT',
+        isRead: false,
+        metadata: { caseId: validFraudEvent.payload.caseId },
+        createdAt: new Date(),
+      };
+      const r2: NotificationRecord = { ...r1, id: randomUUID(), userId: 'admin-2' };
+
+      vi.mocked(mockTx.query)
+        .mockResolvedValueOnce([r1])
+        .mockResolvedValueOnce([r2]);
+      mockRealtime.publishNotification.mockImplementationOnce(() => {
+        throw new Error('REDIS_DOWN');
+      });
+
+      const cb = await consumer.handleFraudFlagged(mockTx, validFraudEvent, [
+        'admin-1',
+        'admin-2',
+      ]);
+      expect(() => cb!()).not.toThrow();
+      expect(mockRealtime.publishNotification).toHaveBeenCalledTimes(2);
     });
   });
 });
