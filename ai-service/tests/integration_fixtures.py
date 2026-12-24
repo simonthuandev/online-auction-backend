@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
-from uuid import UUID
+from urllib.parse import quote, urlsplit
+from uuid import UUID, uuid4
 
 import httpx
 from dotenv import dotenv_values
@@ -81,6 +81,18 @@ def _deterministic_uuid(rng: random.Random) -> str:
     return str(UUID(int=rng.getrandbits(128), version=4))
 
 
+def _validate_isolated_ports(ports: Mapping[str, Any]) -> None:
+    seen_ports: set[int] = set()
+    for name, value in ports.items():
+        if not isinstance(value, int) or isinstance(value, bool) or not (1024 <= value <= 65535):
+            raise ValueError(f"Invalid port value for {name}")
+        if value in DEV_DEFAULT_PORTS:
+            raise ValueError(f"Isolated port {name}={value} collides with dev default ports")
+        if value in seen_ports:
+            raise ValueError(f"Duplicate isolated port {value}")
+        seen_ports.add(value)
+
+
 def validate_benchmark_config(config: Mapping[str, Any]) -> None:
     """Validate that load_config.json preserves all D01 targets and isolated port rules."""
     stack = config.get("stack")
@@ -107,15 +119,7 @@ def validate_benchmark_config(config: Mapping[str, Any]) -> None:
     ports = stack.get("ports")
     if not isinstance(ports, Mapping) or not ports:
         raise ValueError("stack.ports must be a non-empty mapping")
-    seen_ports: set[int] = set()
-    for name, value in ports.items():
-        if not isinstance(value, int) or isinstance(value, bool) or not (1024 <= value <= 65535):
-            raise ValueError(f"Invalid port value for {name}")
-        if value in DEV_DEFAULT_PORTS:
-            raise ValueError(f"Isolated port {name}={value} collides with dev default ports")
-        if value in seen_ports:
-            raise ValueError(f"Duplicate isolated port {value}")
-        seen_ports.add(value)
+    _validate_isolated_ports(ports)
 
     if workload.get("warmupRequests") != 30:
         raise ValueError("workload.warmupRequests must be 30 per D01")
@@ -225,10 +229,10 @@ class IntegrationStackConfig:
         ]
 
 
-def _parse_port(values: Mapping[str, str], key: str, default: int) -> int:
+def _parse_port(values: Mapping[str, str], key: str) -> int:
     raw = values.get(key, "").strip()
     if not raw:
-        return default
+        raise ValueError(f"{key} must be explicit in the isolated Compose env")
     try:
         port = int(raw)
     except ValueError as error:
@@ -236,6 +240,20 @@ def _parse_port(values: Mapping[str, str], key: str, default: int) -> int:
     if not (1 <= port <= 65535):
         raise ValueError(f"Out-of-range port for {key}")
     return port
+
+
+def _validate_local_endpoint(url: str, name: str, port: int, schemes: set[str]) -> None:
+    try:
+        endpoint = urlsplit(url)
+        valid = (
+            endpoint.scheme in schemes
+            and endpoint.hostname in {"localhost", "127.0.0.1", "::1"}
+            and endpoint.port == port
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError(f"{name} must use a local endpoint on isolated port {port}")
 
 
 def load_integration_stack_config(
@@ -247,16 +265,14 @@ def load_integration_stack_config(
     """Load and verify an isolated integration stack configuration."""
     resolved_project = (project or os.environ.get("PLATFORM_TEST_PROJECT") or "").strip()
     if not ISOLATED_PROJECT_PATTERN.match(resolved_project):
-        raise ValueError(
-            "PLATFORM_TEST_PROJECT must match ^[a-z0-9-]*(verify|test)[a-z0-9-]*$"
-        )
+        raise ValueError("PLATFORM_TEST_PROJECT must match ^[a-z0-9-]*(verify|test)[a-z0-9-]*$")
 
     raw_env_file = str(env_file or os.environ.get("PLATFORM_ENV_FILE") or "").strip()
     if not raw_env_file:
         raise ValueError("PLATFORM_ENV_FILE is required for isolated integration stack")
 
-    env_path = Path(raw_env_file)
-    if env_path.name == ".env":
+    env_path = Path(raw_env_file).resolve()
+    if env_path.name.lower() == ".env":
         raise ValueError("PLATFORM_ENV_FILE must not target the personal .env file")
     if not env_path.is_file():
         raise ValueError(f"PLATFORM_ENV_FILE does not exist: {env_path}")
@@ -271,44 +287,55 @@ def load_integration_stack_config(
     if require_demo_disabled and ai_consumer_allow_demo != "false":
         raise ValueError("Isolated integration stack requires AI_CONSUMER_ALLOW_DEMO=false")
 
-    postgres_port = _parse_port(values, "POSTGRES_PORT", 15432)
+    port_names = load_benchmark_config()["stack"]["ports"]
+    ports = {
+        name: _parse_port(values, name)
+        for name in port_names
+        if name != "DEMO_PORT" or name in values
+    }
+    _validate_isolated_ports(ports)
+    postgres_port = ports["POSTGRES_PORT"]
     ai_db_user = values.get("AI_DB_USER", "").strip()
     ai_db_password = values.get("AI_DB_PASSWORD", "")
     ai_database_url = values.get("AI_DATABASE_URL", "").strip()
-    if ai_db_user and ai_db_password:
+    if not ai_database_url and ai_db_user and ai_db_password:
         ai_database_url = (
-            f"postgresql+psycopg://{ai_db_user}:{quote(ai_db_password, safe='')}"
+            f"postgresql+psycopg://{quote(ai_db_user, safe='')}:{quote(ai_db_password, safe='')}"
             f"@localhost:{postgres_port}/ai_db"
         )
     if not ai_database_url:
         raise ValueError("AI_DATABASE_URL (or AI_DB_USER/AI_DB_PASSWORD) is missing")
+    _validate_local_endpoint(
+        ai_database_url, "AI_DATABASE_URL", postgres_port, {"postgresql", "postgresql+psycopg"}
+    )
     validate_ai_database_url(ai_database_url)
 
-    rabbitmq_port = _parse_port(values, "RABBITMQ_PORT", 15673)
+    rabbitmq_port = ports["RABBITMQ_PORT"]
     rabbitmq_user = values.get("RABBITMQ_USER", "auction").strip() or "auction"
     rabbitmq_password = values.get("RABBITMQ_PASSWORD", "")
     rabbitmq_url = values.get("RABBITMQ_URL", "").strip()
-    if rabbitmq_password and (not rabbitmq_url or "localhost:5672" in rabbitmq_url):
+    if not rabbitmq_url and rabbitmq_password:
         rabbitmq_url = (
-            f"amqp://{rabbitmq_user}:{quote(rabbitmq_password, safe='')}"
+            f"amqp://{quote(rabbitmq_user, safe='')}:{quote(rabbitmq_password, safe='')}"
             f"@localhost:{rabbitmq_port}"
         )
     if not rabbitmq_url:
         raise ValueError("RABBITMQ_URL is missing in isolated integration env file")
+    _validate_local_endpoint(rabbitmq_url, "RABBITMQ_URL", rabbitmq_port, {"amqp", "amqps"})
 
     return IntegrationStackConfig(
         project=resolved_project,
         env_file=env_path,
-        gateway_port=_parse_port(values, "API_GATEWAY_PORT", 18080),
-        ai_port=_parse_port(values, "AI_PORT", 18000),
-        auth_port=_parse_port(values, "AUTH_PORT", 13001),
-        product_port=_parse_port(values, "PRODUCT_PORT", 13002),
-        auction_port=_parse_port(values, "AUCTION_PORT", 13003),
-        order_port=_parse_port(values, "ORDER_PORT", 13004),
-        payment_port=_parse_port(values, "PAYMENT_PORT", 13005),
-        notification_port=_parse_port(values, "NOTIFICATION_PORT", 13006),
+        gateway_port=ports["API_GATEWAY_PORT"],
+        ai_port=ports["AI_PORT"],
+        auth_port=ports["AUTH_PORT"],
+        product_port=ports["PRODUCT_PORT"],
+        auction_port=ports["AUCTION_PORT"],
+        order_port=ports["ORDER_PORT"],
+        payment_port=ports["PAYMENT_PORT"],
+        notification_port=ports["NOTIFICATION_PORT"],
         postgres_port=postgres_port,
-        redis_port=_parse_port(values, "REDIS_PORT", 16379),
+        redis_port=ports["REDIS_PORT"],
         rabbitmq_port=rabbitmq_port,
         ai_database_url=ai_database_url,
         rabbitmq_url=rabbitmq_url,
@@ -500,7 +527,7 @@ def build_integration_fixture_bundle(
             "role": "bid_benchmark_and_active_rec",
             "startingPrice": starting_price,
             "bidIncrement": bid_increment,
-            "startTime": _iso_utc(ref_now + timedelta(seconds=3)),
+            "startTime": _iso_utc(ref_now + timedelta(seconds=8)),
             "endTime": _iso_utc(ref_now + timedelta(hours=2)),
             "idempotencyKey": f"p09-{short_tag}-auc-bench-{idx}",
         }
@@ -527,7 +554,7 @@ def build_integration_fixture_bundle(
             "role": "fallback_category_enrichment",
             "startingPrice": starting_price,
             "bidIncrement": bid_increment,
-            "startTime": _iso_utc(ref_now + timedelta(seconds=3)),
+            "startTime": _iso_utc(ref_now + timedelta(seconds=8)),
             "endTime": _iso_utc(ref_now + timedelta(hours=3)),
             "idempotencyKey": f"p09-{short_tag}-auc-legacy-6",
         }
@@ -753,11 +780,13 @@ def seed_isolated_stack_fixtures(
         raise ValueError("SEED_PASSWORD is required in isolated env file to seed REST fixtures")
 
     now = datetime.now(UTC)
-    bundle = build_integration_fixture_bundle(seed=seed, now=now)
+    bundle = build_integration_fixture_bundle(seed=seed, now=now, run_id=str(uuid4()))
     run_id = bundle["meta"]["runId"]
     created_categories: dict[str, str] = {}
     created_products: dict[str, str] = {}
     created_auctions: dict[str, dict[str, Any]] = {}
+    auction_ids: dict[str, str] = {}
+    interactions: list[dict[str, Any]] = []
 
     with httpx.Client(timeout=10.0) as client:
         tokens = {
@@ -822,6 +851,7 @@ def seed_isolated_stack_fixtures(
             created_products[product["key"]] = product_id
 
         for auction in bundle["auctions"]:
+            elapsed = datetime.now(UTC) - now
             auc_res = client.post(
                 f"{config.gateway_url}/api/auctions",
                 headers={
@@ -832,25 +862,27 @@ def seed_isolated_stack_fixtures(
                     "productId": created_products[auction["productKey"]],
                     "startingPrice": auction["startingPrice"],
                     "bidIncrement": auction["bidIncrement"],
-                    "startTime": auction["startTime"],
-                    "endTime": auction["endTime"],
+                    "startTime": _iso_utc(datetime.fromisoformat(auction["startTime"]) + elapsed),
+                    "endTime": _iso_utc(datetime.fromisoformat(auction["endTime"]) + elapsed),
                 },
             )
             if auc_res.status_code not in {201, 202}:
                 raise RuntimeError(
                     f"Create auction failed ({auction['key']}): HTTP {auc_res.status_code}"
                 )
-            auction_id = auc_res.json()["id"]
-            target_statuses = (
-                {"PENDING"} if auction["role"] == "pending_within_24h" else {"ACTIVE"}
-            )
+            auction_ids[auction["plannedAuctionId"]] = auc_res.json()["id"]
+
+        for auction in bundle["auctions"]:
+            auction_id = auction_ids[auction["plannedAuctionId"]]
+            target_statuses = {"PENDING"} if auction["role"] == "pending_within_24h" else {"ACTIVE"}
             settled = _wait_for_auction_status(
                 client, config.gateway_url, auction_id, target_statuses
             )
             created_auctions[auction["key"]] = settled
 
-        bench_ids = [created_auctions[f"bench_{idx}"]["id"] for idx in range(5)]
-        for idx, interaction in enumerate(bundle["interactions"]):
+        bench_ids = [auction_ids[planned] for planned in bundle["bidBenchmarkPoolPlannedIds"]]
+        for interaction in bundle["interactions"]:
+            auction_id = auction_ids[interaction["auctionId"]]
             evt_res = client.post(
                 f"{config.gateway_url}/api/events",
                 headers={
@@ -858,13 +890,20 @@ def seed_isolated_stack_fixtures(
                     "Idempotency-Key": interaction["idempotencyKey"],
                 },
                 json={
-                    "auctionId": bench_ids[idx % len(bench_ids)],
+                    "auctionId": auction_id,
                     "type": interaction["type"],
                     "occurredAt": _iso_utc(datetime.now(UTC) - timedelta(seconds=10)),
                 },
             )
             if evt_res.status_code != 202:
                 raise RuntimeError(f"Seed interaction failed: HTTP {evt_res.status_code}")
+            interactions.append(
+                {
+                    "auctionId": auction_id,
+                    "type": interaction["type"],
+                    "eventId": evt_res.json()["eventId"],
+                }
+            )
 
     manifest = {
         "meta": bundle["meta"],
@@ -874,10 +913,9 @@ def seed_isolated_stack_fixtures(
         "products": created_products,
         "auctions": created_auctions,
         "benchmarkPoolAuctionIds": bench_ids,
+        "interactions": interactions,
     }
-    target_path = (
-        output_manifest or REPO_ROOT / ".local" / f"ai-integration-fixtures-{run_id}.json"
-    )
+    target_path = output_manifest or REPO_ROOT / ".local" / f"ai-integration-fixtures-{run_id}.json"
     target_path.parent.mkdir(parents=True, exist_ok=True)
     target_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest

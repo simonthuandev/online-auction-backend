@@ -10,7 +10,9 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import create_engine, text
 
+from app.config import sqlalchemy_database_url
 from tests.integration_fixtures import (
     DEV_DEFAULT_PORTS,
     SEED_ACCOUNTS,
@@ -19,6 +21,7 @@ from tests.integration_fixtures import (
     generate_valid_bid_schedule,
     load_benchmark_config,
     load_integration_stack_config,
+    seed_isolated_stack_fixtures,
     validate_benchmark_config,
     validate_event_envelope,
 )
@@ -140,6 +143,25 @@ def test_stack_config_loads_valid_isolated_env_and_builds_safe_compose_cmd(
     ]
 
 
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"API_GATEWAY_PORT": "8080"}, "dev default ports"),
+        ({"API_GATEWAY_PORT": ""}, "must be explicit"),
+        ({"AUTH_PORT": "18080"}, "Duplicate isolated port"),
+        ({"AI_DATABASE_URL": "postgresql://test@localhost:5432/ai_db"}, "AI_DATABASE_URL"),
+        ({"AI_DATABASE_URL": "postgresql://test@db.example.test:15432/ai_db"}, "AI_DATABASE_URL"),
+        ({"RABBITMQ_URL": "amqp://test@localhost:5672"}, "RABBITMQ_URL"),
+    ],
+)
+def test_stack_config_rejects_nonisolated_endpoints(
+    tmp_path: Path, overrides: dict[str, str], message: str
+) -> None:
+    env_file = _write_isolated_env(tmp_path / ".env.ai-integration", **overrides)
+    with pytest.raises(ValueError, match=message):
+        load_integration_stack_config("auction-ai-verify", env_file)
+
+
 def test_fixture_bundle_is_deterministic_and_schema_valid() -> None:
     ref_now = datetime(2026, 12, 24, 9, 0, 0, tzinfo=UTC)
     bundle_a = build_integration_fixture_bundle(seed=42, now=ref_now)
@@ -210,3 +232,52 @@ def test_isolated_integration_stack_readiness_and_auth() -> None:
             assert res.status_code == 200
             body = res.json()
             assert body.get("accessToken")
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    os.environ.get("AI_INTEGRATION_STACK_READY") != "true"
+    or not os.environ.get("PLATFORM_TEST_PROJECT")
+    or not os.environ.get("PLATFORM_ENV_FILE"),
+    reason="set AI_INTEGRATION_STACK_READY=true, PLATFORM_TEST_PROJECT, and PLATFORM_ENV_FILE",
+)
+def test_seed_same_seed_twice_creates_fresh_auctions_and_interactions(tmp_path: Path) -> None:
+    config = load_integration_stack_config()
+    first = seed_isolated_stack_fixtures(config, seed=42, output_manifest=tmp_path / "first.json")
+    second = seed_isolated_stack_fixtures(config, seed=42, output_manifest=tmp_path / "second.json")
+    assert first["meta"]["runId"] != second["meta"]["runId"]
+    assert set(first["benchmarkPoolAuctionIds"]).isdisjoint(second["benchmarkPoolAuctionIds"])
+    assert set(first["categories"].values()).isdisjoint(second["categories"].values())
+    assert set(first["products"].values()).isdisjoint(second["products"].values())
+
+    engine = create_engine(
+        sqlalchemy_database_url(config.ai_database_url),
+        connect_args={"connect_timeout": 5},
+    )
+    try:
+        with engine.connect() as connection:
+            for manifest in (first, second):
+                assert manifest["meta"]["seed"] == 42
+                assert len(set(manifest["benchmarkPoolAuctionIds"])) == 5
+                active = {
+                    row["id"] for row in manifest["auctions"].values() if row["status"] == "ACTIVE"
+                }
+                assert set(manifest["benchmarkPoolAuctionIds"]) <= active
+                pending = manifest["auctions"]["pending_within_24h"]
+                assert pending["status"] == "PENDING"
+                assert (
+                    0
+                    < (
+                        datetime.fromisoformat(pending["startTime"]) - datetime.now(UTC)
+                    ).total_seconds()
+                    <= 86400
+                )
+                assert {item["type"] for item in manifest["interactions"]} == {"view", "watch"}
+                for item in manifest["interactions"]:
+                    row = connection.execute(
+                        text('SELECT "auctionId", "type" FROM "Interaction" WHERE "eventId" = :id'),
+                        {"id": item["eventId"]},
+                    ).one()
+                    assert (str(row[0]), row[1]) == (item["auctionId"], item["type"])
+    finally:
+        engine.dispose()

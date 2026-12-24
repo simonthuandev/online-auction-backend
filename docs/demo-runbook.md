@@ -319,6 +319,8 @@ PLATFORM_TEST_PROJECT=auction-ai-verify PLATFORM_ENV_FILE=../.local/.env.ai-inte
   python -m tests.integration_fixtures seed-fixtures --seed 42
 ```
 
+Mỗi lần seed thật tạo `runId`, nhóm phiên và manifest riêng, kể cả khi dùng cùng `--seed`. Giờ mở phiên được tính tại lúc gửi yêu cầu tạo phiên. Helper kiểm tra các cổng khai báo trong env và xác minh URL PostgreSQL, RabbitMQ trỏ về đúng cổng cô lập trên máy local.
+
 4. Chạy test xác nhận stack cô lập (opt-in):
 
 ```bash
