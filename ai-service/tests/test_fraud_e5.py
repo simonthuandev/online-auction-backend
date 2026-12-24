@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.fraud.realtime import DEFAULT_RULE_CONFIG, RuleConfig
+from app.fraud.realtime import DEFAULT_RULE_CONFIG, LoadedModelArtifact, RuleConfig
 from fraud.e5 import (
     DEFAULT_CONFIG_PATH,
     E5Config,
@@ -139,6 +139,37 @@ def test_model_mode_requires_runtime_compatible_artifact(tmp_path: Path) -> None
     config = replace(_config(mode="model"), model_path=None, model_card_path=None)
     with pytest.raises(ValueError, match="modelPath"):
         run_e5(config, output_path=tmp_path / "model.csv", git_commit="fixed-commit")
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_model_mode_preserves_score_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    class Estimator:
+        def predict_proba(self, features: object) -> list[list[float]]:
+            if fails:
+                raise RuntimeError("simulated inference failure")
+            return [[0.1, 0.9]]
+
+    artifact = LoadedModelArtifact(
+        "test-model", ("bidder_tendency",), 0.8, True, Estimator()
+    )
+    monkeypatch.setattr("fraud.e5.load_compatible_artifact", lambda *_: artifact)
+    config = replace(
+        _config(mode="model"),
+        model_path=tmp_path / "model.joblib",
+        model_card_path=tmp_path / "model.json",
+    )
+    output = tmp_path / "model.csv"
+    if fails:
+        output.write_text("previous result", encoding="utf-8")
+        with pytest.raises(ValueError, match="E5 model mode received a rules decision"):
+            run_e5(config, output_path=output, git_commit="fixed-commit")
+        assert output.read_text(encoding="utf-8") == "previous result"
+    else:
+        rows = run_e5(config, output_path=output, git_commit="fixed-commit")
+        assert {row["mode"] for row in rows} == {"model"}
+        assert {row["modelVersion"] for row in rows} == {"test-model"}
 
 
 def test_default_e5_config_matches_runtime_rule_defaults() -> None:

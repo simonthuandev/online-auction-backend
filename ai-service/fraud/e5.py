@@ -21,6 +21,7 @@ import lightgbm
 import numpy as np
 import shap
 import sklearn
+from numpy.typing import NDArray
 from sklearn.metrics import average_precision_score, f1_score, precision_score, recall_score
 
 from app.fraud.features import extract_runtime_features
@@ -331,7 +332,7 @@ def _config_hash(config: E5Config) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _percentile(values: np.ndarray, percentile: float) -> float:
+def _percentile(values: NDArray[np.float64], percentile: float) -> float:
     return float(np.percentile(values, percentile))
 
 
@@ -441,6 +442,11 @@ def evaluate_seed(
             artifact,
             rule_config=config.rule_config,
         )
+        if decision.mode != config.mode:
+            raise ValueError(
+                f"E5 {config.mode} mode received a {decision.mode} decision "
+                f"for seed {seed}, auction {label.auction_id}, bidder {label.bidder_id}"
+            )
         bidder_bids = [
             bid
             for bid in dataset.bids_for_auction(auction.auction_id)
