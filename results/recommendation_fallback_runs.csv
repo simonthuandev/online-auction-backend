@@ -6,3 +6,4 @@ T-R03,test_similar_confidence_boundary_with_failed_bid_lookup[0.15-content-503],
 T-R03,targeted_python_suite,PASS,22,,f5f965856d52f49e3c62d564051691c1c05720e0,Isolated PostgreSQL and mocked Auction/Product HTTP
 T-R03,p08_demo_fallback_suite,PASS,15,,f5f965856d52f49e3c62d564051691c1c05720e0,Node 24 with HTTP fixtures
 T-R03,full_ai_suite,BLOCKED,,,f5f965856d52f49e3c62d564051691c1c05720e0,Windows TestClient shutdown blocked in tests/test_framework_errors.py
+T-R03,full_ai_suite_linux,PASS,282,,4653c46aef2b390826281131695e32b0c9aab023,Linux Docker with PostgreSQL and RabbitMQ (7 opt-in stack tests skipped)
