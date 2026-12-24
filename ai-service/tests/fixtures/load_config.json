@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "contractRef": "docs/D01_CONTRACT_DECISIONS.md",
+  "seed": 42,
+  "stack": {
+    "projectNamePattern": "^[a-z0-9-]*(verify|test)[a-z0-9-]*$",
+    "recommendedProjectName": "auction-ai-verify",
+    "recommendedEnvFile": ".local/.env.ai-integration",
+    "platformDemoEnabled": false,
+    "aiConsumerAllowDemo": false,
+    "resetVolumes": false,
+    "ports": {
+      "POSTGRES_PORT": 15432,
+      "REDIS_PORT": 16379,
+      "RABBITMQ_PORT": 15673,
+      "RABBITMQ_MANAGEMENT_PORT": 25672,
+      "API_GATEWAY_PORT": 18080,
+      "AUTH_PORT": 13001,
+      "PRODUCT_PORT": 13002,
+      "AUCTION_PORT": 13003,
+      "ORDER_PORT": 13004,
+      "PAYMENT_PORT": 13005,
+      "NOTIFICATION_PORT": 13006,
+      "AI_PORT": 18000,
+      "DEMO_PORT": 13000
+    }
+  },
+  "workload": {
+    "warmupRequests": 30,
+    "measuredRequestsPerRoute": 300,
+    "concurrency": 5,
+    "gatewayTimeoutMs": 5000,
+    "clientFallbackBudgetMs": 800
+  },
+  "targets": {
+    "recommendations": {
+      "routes": [
+        {
+          "name": "for_me",
+          "method": "GET",
+          "path": "/api/recommendations/for-me",
+          "query": {
+            "limit": 10
+          },
+          "role": "USER"
+        },
+        {
+          "name": "similar",
+          "method": "GET",
+          "path": "/api/auctions/{sourceAuctionId}/similar",
+          "query": {
+            "limit": 10
+          },
+          "role": "USER"
+        }
+      ],
+      "p95MaxMs": 500,
+      "reportErrorRate": true,
+      "maxErrorRate": 0.0
+    },
+    "bidComparison": {
+      "route": {
+        "method": "POST",
+        "path": "/api/auctions/{auctionId}/bids",
+        "role": "USER"
+      },
+      "modes": [
+        "ai_disabled",
+        "ai_enabled"
+      ],
+      "maxP95IncreasePct": 10.0,
+      "requireValidBids": true,
+      "auctionsPerBenchmarkPool": 5,
+      "startingPriceVnd": "100000",
+      "bidIncrementVnd": "10000"
+    }
+  },
+  "provenance": {
+    "outputCsvPath": "results/latency.csv",
+    "requiredColumns": [
+      "run_id",
+      "git_commit",
+      "seed",
+      "stack_project",
+      "scenario",
+      "route",
+      "ai_state",
+      "warmup_requests",
+      "measured_requests",
+      "concurrency",
+      "success_count",
+      "error_count",
+      "error_rate",
+      "p50_ms",
+      "p95_ms",
+      "p99_ms",
+      "target_p95_ms",
+      "passed",
+      "recorded_at_utc"
+    ]
+  }
+}
