@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "historyDays": 14,
+  "evalDays": 7,
+  "startAt": "2026-02-01T00:00:00Z",
+  "mode": "rules",
+  "modelPath": null,
+  "modelCardPath": null,
+  "afterFix": false,
+  "rules": {
+    "version": "rules-v1",
+    "threshold": 0.6666666666666666,
+    "tendencyWeight": 0.3333333333333333,
+    "biddingRatioWeight": 0.3333333333333333,
+    "winningRatioWeight": 0.3333333333333333
+  }
+}
