@@ -96,3 +96,22 @@
   (`GET /api/notifications`).
 - Added automated unit tests (`ai-service/demo/tests/fallback.test.js` and
   `ai-service/tests/test_demo.py`) and updated P08 documentation.
+
+## P09 - Isolated integration stack, fixtures, and locked load config
+
+- Added [`ai-service/tests/fixtures/load_config.json`](../ai-service/tests/fixtures/load_config.json)
+  locking the D01 isolated stack ports, `PLATFORM_DEMO_ENABLED=false` /
+  `AI_CONSUMER_ALLOW_DEMO=false` / `resetVolumes=false` safety flags, load
+  parameters (`30` warmup requests, `300` measured requests per route,
+  `concurrency=5`), p95 targets (`≤ 500 ms` with error rate reporting for
+  `for-me`/`similar`; `≤ 10%` p95 delta for valid bids with AI disabled vs
+  enabled), and `results/latency.csv` provenance columns for `T-P02`.
+- Added [`ai-service/tests/integration_fixtures.py`](../ai-service/tests/integration_fixtures.py)
+  with `IntegrationStackConfig` isolation guards (rejecting personal `.env`,
+  non-`verify`/`test` project names, non-`ai_db` URLs, and `-v`/`--volumes`/`reset`
+  compose flags), deterministic fixture builders (`seed=42`, schema-validated
+  RMQ envelopes, alternating valid bid schedule), and `check-stack` /
+  `seed-fixtures` REST helpers.
+- Added [`ai-service/tests/test_p09_integration_fixtures.py`](../ai-service/tests/test_p09_integration_fixtures.py)
+  covering unit validation and opt-in isolated stack readiness, and documented
+  the setup and benchmark runbook in Section 6 of [`docs/demo-runbook.md`](demo-runbook.md).
