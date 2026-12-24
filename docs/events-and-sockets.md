@@ -8,7 +8,7 @@
 | auction_exchange | bid.placed | queue.notification.events |
 | auction_exchange | auction.ended | queue.product.auction-events, queue.order.events, queue.notification.events |
 | payment_exchange | payment.succeeded | queue.order.events, queue.notification.events |
-| ai_exchange | fraud.flagged | Notification nhận ở P07 (binding thêm ở P07) |
+| ai_exchange | fraud.flagged | queue.notification.events |
 
 Bootstrap publisher assert toàn bộ exchange/queue/binding trước khi publish. Mỗi queue có `.retry` (TTL 5 giây, dead-letter về queue chính) và `.dlq`. Prefetch 10, manual ACK. Tối đa 3 retry sau lần đầu. Các message sao chép sang retry/DLQ chờ publisher confirm trước ACK. Delivery là at-least-once; crash sau confirm có thể tạo bản sao và cần ProcessedEvent.
 

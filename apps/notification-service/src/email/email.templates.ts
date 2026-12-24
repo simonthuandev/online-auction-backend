@@ -134,6 +134,18 @@ function buildSubjectAndDetails(notification: NotificationEmailPayload): {
         details,
       };
     }
+
+    case 'FRAUD_ALERT': {
+      const details: EmailDetailRow[] = [];
+      const caseId = readStringField(metadata, 'caseId');
+      if (caseId) {
+        details.push({ label: 'Mã hồ sơ (Case ID)', value: caseId });
+      }
+      return {
+        subject: '[Online Auction] Cảnh báo gian lận mới cần duyệt',
+        details,
+      };
+    }
   }
 }
 

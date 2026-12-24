@@ -13,6 +13,7 @@ import random
 import statistics
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,13 +40,12 @@ from app.fraud.reasons import SHAP_REASON_BY_FEATURE
 from app.fraud.train import (
     DEFAULT_N_SPLITS,
     DEFAULT_SEED,
-    E1_MODEL_VERSION,
     FoldSplit,
     TrainConfig,
     TreeTrainConfig,
     UciDataset,
-    build_group_splits,
     build_lr_pipeline,
+    build_splits_from_e1_predictions,
     build_tree_pipeline,
     compute_binary_metrics,
     compute_split_fingerprint,
@@ -59,8 +59,6 @@ FeatureMode = Literal["full", "runtime"]
 E1_MODEL_NAME = "logistic_regression"
 E2_MODEL_NAME = "random_forest"
 E3_MODEL_NAME = "lightgbm"
-E2_MODEL_VERSION = "rf-3e24ffb-f23a8d4e33c2"
-E3_MODEL_VERSION = "lgbm-3e24ffb-fa619d1d6b9f"
 DEFAULT_INNER_N_SPLITS = 3
 DEFAULT_N_ESTIMATORS = 300
 THRESHOLD_STRATEGY = "validation_max_f1"
@@ -116,6 +114,7 @@ RESULT_CSV_FIELDNAMES: tuple[str, ...] = (
     "shap_values",
     "reason_codes",
     "reason_mode",
+    "explanation_source",
     "artifact_validation_issues",
 )
 
@@ -152,6 +151,7 @@ SHAP_CSV_FIELDNAMES: tuple[str, ...] = (
     "reason_mapping_valid",
     "id_columns_present",
     "reason_mode",
+    "explanation_source",
     "seed",
     "commit_hash",
     "data_manifest_hash",
@@ -185,6 +185,7 @@ class FoldEvaluation:
     probabilities: NDArray[np.float64]
     threshold: float
     validation_rows: int
+    pipeline: Pipeline
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,6 @@ class ArtifactRecord:
     threshold: float
     shap_compatible: bool
     runtime_compatible: bool
-    pipeline: Pipeline
     issues: tuple[str, ...]
 
 
@@ -272,22 +272,50 @@ def _build_pipeline(experiment: Experiment, config: ComparisonConfig) -> Pipelin
     return build_tree_pipeline(tree_config)
 
 
-def _map_inner_splits(
-    outer_train_indices: tuple[int, ...],
-    dataset: UciDataset,
+def _stable_group_splits(
+    auction_ids: Sequence[str],
+    labels: Sequence[int],
     *,
     n_splits: int,
-) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    local_auctions = [dataset.auction_ids[index] for index in outer_train_indices]
-    local_labels = [int(dataset.labels[index]) for index in outer_train_indices]
-    local_splits = build_group_splits(local_auctions, local_labels, n_splits=n_splits)
-    train_indices = tuple(
-        outer_train_indices[index] for split in local_splits for index in split.train_indices
-    )
-    validation_indices = tuple(
-        outer_train_indices[index] for split in local_splits for index in split.val_indices
-    )
-    return train_indices, validation_indices
+) -> tuple[FoldSplit, ...]:
+    """GroupKFold with an explicit, platform-independent tie order for group sizes."""
+    if len(auction_ids) != len(labels):
+        raise ValueError("Auction IDs and labels must have the same length")
+    counts = Counter(auction_ids)
+    if n_splits < 2 or len(counts) < n_splits:
+        raise ValueError(f"Need at least {n_splits} unique Auction_ID groups")
+    fold_sizes = [0] * n_splits
+    assignment: dict[str, int] = {}
+    for auction_id in sorted(counts, key=lambda key: (-counts[key], key)):
+        fold_index = min(range(n_splits), key=fold_sizes.__getitem__)
+        assignment[auction_id] = fold_index
+        fold_sizes[fold_index] += counts[auction_id]
+
+    splits: list[FoldSplit] = []
+    for fold_index in range(n_splits):
+        validation = tuple(
+            index
+            for index, auction_id in enumerate(auction_ids)
+            if assignment[auction_id] == fold_index
+        )
+        training = tuple(
+            index
+            for index, auction_id in enumerate(auction_ids)
+            if assignment[auction_id] != fold_index
+        )
+        if {labels[index] for index in training} != {0, 1}:
+            raise ValueError(f"Fold {fold_index + 1} training split is missing a binary class")
+        if {labels[index] for index in validation} != {0, 1}:
+            raise ValueError(f"Fold {fold_index + 1} validation split is missing a binary class")
+        splits.append(
+            FoldSplit(
+                fold=fold_index + 1,
+                train_indices=training,
+                val_indices=validation,
+                val_auction_ids=tuple(sorted({auction_ids[index] for index in validation})),
+            )
+        )
+    return tuple(splits)
 
 
 def _select_validation_threshold(
@@ -300,7 +328,7 @@ def _select_validation_threshold(
     features = _feature_matrix(dataset, feature_mode)
     local_auctions = [dataset.auction_ids[index] for index in outer_train_indices]
     local_labels = [int(dataset.labels[index]) for index in outer_train_indices]
-    local_splits = build_group_splits(
+    local_splits = _stable_group_splits(
         local_auctions,
         local_labels,
         n_splits=config.inner_n_splits,
@@ -389,6 +417,7 @@ def evaluate_model(
                 probabilities=probabilities,
                 threshold=threshold,
                 validation_rows=len(train_indices),
+                pipeline=pipeline,
             )
         )
     return tuple(evaluations)
@@ -402,13 +431,8 @@ def _model_name(experiment: Experiment) -> str:
     return E3_MODEL_NAME
 
 
-def _model_version(experiment: Experiment, artifacts: dict[Experiment, ArtifactRecord]) -> str:
-    if experiment == "E1":
-        return E1_MODEL_VERSION
-    artifact = artifacts.get(experiment)
-    if artifact is not None:
-        return artifact.model_version
-    return E2_MODEL_VERSION if experiment == "E2" else E3_MODEL_VERSION
+def _model_version(experiment: Experiment, config_hash: str) -> str:
+    return f"tf03-{experiment.lower()}-{config_hash[:12]}"
 
 
 def _artifact_threshold(
@@ -807,7 +831,7 @@ def _select_shap_samples(
 def _shap_row(
     *,
     experiment: Experiment,
-    artifact: ArtifactRecord,
+    config_hash: str,
     dataset: UciDataset,
     sample: tuple[int, int, str],
     evaluation: FoldEvaluation,
@@ -816,34 +840,29 @@ def _shap_row(
 ) -> dict[str, str]:
     test_index, fold, sample_key = sample
     feature_vector = dataset.features[test_index]
-    if artifact.shap_compatible:
-        first = explain_shap(artifact.pipeline, feature_vector)
-        second = explain_shap(artifact.pipeline, feature_vector)
-        features, values, reasons, additivity_error, probability = first
-        stable = (
-            features == second[0]
-            and np.allclose(values, second[1], rtol=1e-10, atol=1e-12)
-            and reasons == second[2]
-        )
-        reason_mode = "shap"
-    else:
-        features = ()
-        values = ()
-        reasons = ()
-        additivity_error = 0.0
-        probability = float(artifact.pipeline.predict_proba(feature_vector.reshape(1, -1))[0, 1])
-        stable = False
-        reason_mode = "rules"
+    first = explain_shap(evaluation.pipeline, feature_vector)
+    second = explain_shap(evaluation.pipeline, feature_vector)
+    features, values, reasons, additivity_error, probability = first
+    stable = (
+        features == second[0]
+        and np.allclose(values, second[1], rtol=1e-10, atol=1e-12)
+        and reasons == second[2]
+    )
 
     row_index = evaluation.test_indices.index(test_index)
     y_true = int(evaluation.y_true[row_index])
-    fold_prediction = int(evaluation.probabilities[row_index] >= evaluation.threshold)
+    fold_probability = float(evaluation.probabilities[row_index])
+    if not math.isclose(probability, fold_probability, rel_tol=1e-10, abs_tol=1e-12):
+        raise ValueError(f"SHAP probability does not match fold prediction for {sample_key}")
+    fold_prediction = int(fold_probability >= evaluation.threshold)
     reason_mapping_valid = all(reason in set(SHAP_REASON_BY_FEATURE.values()) for reason in reasons)
     id_columns_present = any(name in UCI_ID_COLUMNS for name in features)
+    if additivity_error > 1e-5 or not stable or not reason_mapping_valid or id_columns_present:
+        raise ValueError(f"Invalid SHAP explanation for {experiment} fold {fold}, row {sample_key}")
     return {
         "experiment": experiment,
         "model": _model_name(experiment),
-        "modelVersion": artifact.model_version,
+        "modelVersion": _model_version(experiment, config_hash),
         "sample_key": sample_key,
         "record_id": dataset.record_ids[test_index],
         "auction_id": dataset.auction_ids[test_index],
@@ -851,8 +870,8 @@ def _shap_row(
         "fold": str(fold),
         "y_true": str(y_true),
         "fold_prediction": str(fold_prediction),
-        "fold_threshold": _format_float(evaluation.threshold),
-        "probability": _format_float(probability),
+        "fold_threshold": format(evaluation.threshold, ".17g"),
+        "probability": format(fold_probability, ".17g"),
         "top_features": json.dumps(features),
         "shap_values": json.dumps(values),
         "reason_codes": json.dumps(reasons),
@@ -862,7 +881,8 @@ def _shap_row(
         "shap_stable": str(stable).lower(),
         "reason_mapping_valid": str(reason_mapping_valid).lower(),
         "id_columns_present": str(id_columns_present).lower(),
-        "reason_mode": reason_mode,
+        "reason_mode": "shap",
+        "explanation_source": "outer_fold_model",
         "seed": str(seed),
         "commit_hash": commit_hash,
         "data_manifest_hash": dataset.dataset_sha256,
@@ -986,7 +1006,6 @@ def _validate_artifact(
         threshold=float(threshold),
         shap_compatible=shap_compatible,
         runtime_compatible=runtime_compatible,
-        pipeline=pipeline,
         issues=tuple(issues),
     )
 
@@ -1017,14 +1036,13 @@ def _e4_shap_rows(
     *,
     dataset: UciDataset,
     evaluations: dict[tuple[Experiment, FeatureMode], tuple[FoldEvaluation, ...]],
-    artifacts: dict[Experiment, ArtifactRecord],
+    config_hash: str,
     seed: int,
     commit_hash: str,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for experiment in ("E2", "E3"):
         experiment_typed = cast(Experiment, experiment)
-        artifact = artifacts[experiment_typed]
         full_evaluations = evaluations[(experiment_typed, "full")]
         samples = _select_shap_samples(dataset, full_evaluations, seed=seed)
         for sample in samples:
@@ -1032,7 +1050,7 @@ def _e4_shap_rows(
             rows.append(
                 _shap_row(
                     experiment=experiment_typed,
-                    artifact=artifact,
+                    config_hash=config_hash,
                     dataset=dataset,
                     sample=sample,
                     evaluation=evaluation,
@@ -1087,6 +1105,7 @@ def _e4_result_rows(
                 "shap_values": shap_row["shap_values"],
                 "reason_codes": shap_row["reason_codes"],
                 "reason_mode": shap_row["reason_mode"],
+                "explanation_source": shap_row["explanation_source"],
             }
         )
         rows.append(row)
@@ -1098,6 +1117,7 @@ def run_comparison(
     *,
     config: ComparisonConfig | None = None,
     models_dir: Path | None = None,
+    e1_predictions: Path | None = None,
     git_commit: str | None = None,
 ) -> ComparisonPayload:
     resolved_config = config if config is not None else ComparisonConfig()
@@ -1111,11 +1131,18 @@ def run_comparison(
         if forbidden in dataset.feature_names:
             raise ValueError(f"Forbidden column in X: {forbidden}")
 
-    splits = build_group_splits(
-        dataset.auction_ids,
-        [int(value) for value in dataset.labels],
-        n_splits=config.n_splits,
-    )
+    if e1_predictions is not None:
+        splits = build_splits_from_e1_predictions(
+            dataset,
+            e1_predictions,
+            n_splits=config.n_splits,
+        )
+    else:
+        splits = _stable_group_splits(
+            dataset.auction_ids,
+            [int(value) for value in dataset.labels],
+            n_splits=config.n_splits,
+        )
     split_fingerprint = compute_split_fingerprint(
         dataset.record_ids,
         dataset.auction_ids,
@@ -1135,6 +1162,13 @@ def run_comparison(
         "n_estimators": config.n_estimators,
         "group_key": "Auction_ID",
         "split_strategy": "GroupKFold",
+        "outer_split_source": "e1_predictions"
+        if e1_predictions is not None
+        else "stable_group_kfold",
+        "inner_split_strategy": "group_size_desc_auction_id_asc_least_loaded_fold",
+        "outer_fold_by_auction": {
+            auction_id: split.fold for split in splits for auction_id in split.val_auction_ids
+        },
         "threshold_strategy": THRESHOLD_STRATEGY,
         "feature_modes": ["full", "runtime"],
         "feature_names": list(FEATURE_NAMES),
@@ -1159,7 +1193,7 @@ def run_comparison(
                 config=config,
             )
             evaluations[(experiment_typed, feature_mode_typed)] = fold_evaluations
-            model_version = _model_version(experiment_typed, artifacts)
+            model_version = _model_version(experiment_typed, config_hash)
             artifact_threshold = _artifact_threshold(experiment_typed, artifacts)
             shap_compatible = (
                 artifacts[experiment_typed].shap_compatible
@@ -1194,16 +1228,12 @@ def run_comparison(
         if artifacts
         else []
     )
-    shap_rows = (
-        _e4_shap_rows(
-            dataset=dataset,
-            evaluations=evaluations,
-            artifacts=artifacts,
-            seed=config.seed,
-            commit_hash=commit_hash,
-        )
-        if artifacts
-        else []
+    shap_rows = _e4_shap_rows(
+        dataset=dataset,
+        evaluations=evaluations,
+        config_hash=config_hash,
+        seed=config.seed,
+        commit_hash=commit_hash,
     )
     e4_rows = threshold_rows + _e4_result_rows(
         shap_rows,
@@ -1293,7 +1323,30 @@ def render_outputs(payload: ComparisonPayload) -> dict[str, bytes]:
     return outputs
 
 
+def _validate_output_directory(out_dir: Path) -> None:
+    # F13/F16 own these file names in the shared results directory.
+    # Refuse to overwrite a CSV with a different schema.
+    expected_headers = {
+        "fraud_e1.csv": RESULT_CSV_FIELDNAMES,
+        "fraud_e2.csv": RESULT_CSV_FIELDNAMES,
+        "fraud_e3.csv": RESULT_CSV_FIELDNAMES,
+        "fraud_e1_e2_e3_comparison.csv": COMPARISON_CSV_FIELDNAMES,
+    }
+    for name, expected in expected_headers.items():
+        path = out_dir / name
+        if not path.is_file():
+            continue
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            header = tuple(next(csv.reader(handle), ()))
+        if header != expected:
+            raise ValueError(
+                f"Refusing to overwrite incompatible results file {path}. "
+                "Use a separate output directory such as results/tf03."
+            )
+
+
 def _write_outputs(out_dir: Path, outputs: dict[str, bytes]) -> None:
+    _validate_output_directory(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, content in outputs.items():
         (out_dir / name).write_bytes(content)
@@ -1304,6 +1357,11 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--models-dir", type=Path, default=Path("models"))
+    parser.add_argument(
+        "--e1-predictions",
+        type=Path,
+        help="Reuse the existing F13 outer GroupKFold assignments.",
+    )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--n-splits", type=int, default=DEFAULT_N_SPLITS)
     parser.add_argument("--inner-n-splits", type=int, default=DEFAULT_INNER_N_SPLITS)
@@ -1314,6 +1372,7 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
+    _validate_output_directory(args.out)
     config = ComparisonConfig(
         seed=args.seed,
         n_splits=args.n_splits,
@@ -1324,6 +1383,7 @@ def main() -> None:
         args.data,
         config=config,
         models_dir=args.models_dir,
+        e1_predictions=args.e1_predictions,
     )
     outputs = render_outputs(first)
     if args.repeat == 2:
@@ -1331,6 +1391,7 @@ def main() -> None:
             args.data,
             config=config,
             models_dir=args.models_dir,
+            e1_predictions=args.e1_predictions,
         )
         second_outputs = render_outputs(second)
         if outputs != second_outputs:

@@ -250,3 +250,100 @@ docker compose up -d product-service
 | **TV1** | `auth-service`, `auction-service` | JWT RS256 stateless + Refresh Token rotation & reuse detection (`SELECT ... FOR UPDATE` trong `auth_db`); Auction worker reservation (`202 INITIALIZING` → `PENDING`); Lifecycle scheduler dùng `FOR UPDATE SKIP LOCKED` + `timezone('UTC', now())`; đặt bid dùng `withIdempotency`, khóa dòng `Auction`, tăng `version` nguyên tử, `BigInt` cho chuỗi tiền VND, phát Socket.IO chỉ sau commit. |
 | **TV2** | `product-service`, `notification-service` | Database-per-service tách biệt (`product_db`, `notification_db`); Reservation nội bộ qua `INTERNAL_AUCTION_KEY` dùng `FOR UPDATE` + idempotent theo `auctionId` (partial unique `ProductImage_one_primary`); Upload ảnh Cloudinary theo Signed Direct Upload (`POST /api/uploads/cloudinary-signature`) không qua KrakenD; Consumer `lifecycle` kiểm tra `reservedAuctionId` & `aggregateVersion > lastAuctionVersion` chống event cũ/đảo thứ tự; Notification dedupe 2 lớp (`ProcessedEvent` + `UNIQUE(sourceEventId, userId, type)`), phát socket `/notifications` và gửi email đa provider (`disabled \| resend \| smtp`) best-effort hậu commit qua `INTERNAL_NOTIFICATION_KEY`. |
 | **TV3** | `order-service`, `payment-service` | Order tạo từ `auction.ended` (`ON CONFLICT ("auctionId") DO NOTHING`), chỉ buyer/seller được đọc, đối chiếu `buyerId`/`amount`/`currency` trước khi `PAID`; Payment tách `Payment` & `PaymentAttempt` (partial unique `PaymentAttempt_one_pending`), lấy giá từ `payment-context` ngoài transaction; hỗ trợ COD (Admin confirm) và VNPay (HMAC-SHA512 constant-time, GMT+7 ↔ UTC, IPN luôn trả HTTP 200, callback trễ & Outbox `payment.succeeded`). |
+
+---
+
+## 6. Stack tích hợp AI độc lập, Fixtures & Cấu hình đo p95 (`[P09]`)
+
+Mục này chuẩn hóa stack Compose tách biệt cho kiểm thử tích hợp AI (`T-P01`, `T-P02`) mà **không** chạm `.env`, database dev hoặc volume cá nhân.
+
+### 6.1. Cấu hình tải, số yêu cầu và mục tiêu p95 đã chốt (`D01`)
+
+Toàn bộ cấu hình tải, cổng cô lập và schema provenance được khóa tại [`ai-service/tests/fixtures/load_config.json`](../ai-service/tests/fixtures/load_config.json):
+
+| Hạng mục | Giá trị chốt (`D01`) | Ghi chú |
+| --- | --- | --- |
+| Project Compose tách biệt | `auction-ai-verify` | Bắt buộc chứa `verify` hoặc `test` |
+| File env tách biệt | `.local/.env.ai-integration` | Tuyệt đối không dùng `.env` cá nhân |
+| Chế độ Demo | `PLATFORM_DEMO_ENABLED=false`, `AI_CONSUMER_ALLOW_DEMO=false` | Chứng minh xử lý event & auth thật |
+| Làm nóng (warmup) | `30` requests | Chạy trước khi đo mỗi route |
+| Số yêu cầu đo | `300` requests / route | Chạy song song ở mức `concurrency = 5` |
+| Gợi ý (`for-me`, `similar`) | `p95 ≤ 500 ms` qua KrakenD | Báo cáo kèm `error_rate` (`maxErrorRate = 0.0`) |
+| Đặt giá (`POST /api/auctions/{id}/bids`) | So sánh `ai_disabled` vs `ai_enabled`, tăng p95 `≤ 10%` | Dùng 5 phiên `ACTIVE` riêng, luân phiên 2 bidder, tăng đúng `bidIncrement` (seed `42`) |
+| Kết quả đo thật (`T-P02`) | `results/latency.csv` | Không tạo số liệu giả ở `P09` |
+
+Bộ cổng cô lập mặc định của stack tích hợp (không trùng bất kỳ cổng dev nào):
+- `POSTGRES_PORT=15432`, `REDIS_PORT=16379`, `RABBITMQ_PORT=15673`, `RABBITMQ_MANAGEMENT_PORT=25672`
+- `API_GATEWAY_PORT=18080`, `AUTH_PORT=13001`, `PRODUCT_PORT=13002`, `AUCTION_PORT=13003`, `ORDER_PORT=13004`, `PAYMENT_PORT=13005`, `NOTIFICATION_PORT=13006`, `AI_PORT=18000`
+
+### 6.2. Khởi tạo & chạy stack tích hợp AI cô lập (không reset volume)
+
+1. Tạo `.local/.env.ai-integration` với các cổng cô lập và tắt chế độ demo:
+
+```bash
+mkdir -p .local
+cat > .local/.env.ai-integration <<'EOF'
+POSTGRES_PORT=15432
+REDIS_PORT=16379
+RABBITMQ_PORT=15673
+RABBITMQ_MANAGEMENT_PORT=25672
+API_GATEWAY_PORT=18080
+AUTH_PORT=13001
+PRODUCT_PORT=13002
+AUCTION_PORT=13003
+ORDER_PORT=13004
+PAYMENT_PORT=13005
+NOTIFICATION_PORT=13006
+AI_PORT=18000
+PLATFORM_DEMO_ENABLED=false
+AI_CONSUMER_ALLOW_DEMO=false
+EOF
+PLATFORM_ENV_FILE=.local/.env.ai-integration npm run setup:dev
+```
+
+2. Dựng stack, chạy migration cho cả 6 service NestJS + `ai-migrate`, seed 4 tài khoản chuẩn (`admin`, `seller`, `bidder`, `bidder2`):
+
+```bash
+docker compose --env-file .local/.env.ai-integration -p auction-ai-verify up -d --build
+PLATFORM_ENV_FILE=.local/.env.ai-integration npm run db:seed
+```
+
+3. Kiểm tra sức khỏe toàn bộ 7 service qua KrakenD (`:18080`), `/readyz` của `ai-service` (`:18000`), và seed bộ fixture chuẩn (`seed=42`, 5 phiên benchmark + phiên `PENDING` trong 24h + tương tác `view`/`watch`):
+
+```bash
+cd ai-service
+PLATFORM_TEST_PROJECT=auction-ai-verify PLATFORM_ENV_FILE=../.local/.env.ai-integration \
+  python -m tests.integration_fixtures check-stack
+
+PLATFORM_TEST_PROJECT=auction-ai-verify PLATFORM_ENV_FILE=../.local/.env.ai-integration \
+  python -m tests.integration_fixtures seed-fixtures --seed 42
+```
+
+Mỗi lần seed thật tạo `runId`, nhóm phiên và manifest riêng, kể cả khi dùng cùng `--seed`. Giờ mở phiên được tính tại lúc gửi yêu cầu tạo phiên. Helper kiểm tra các cổng khai báo trong env và xác minh URL PostgreSQL, RabbitMQ trỏ về đúng cổng cô lập trên máy local.
+
+4. Chạy test xác nhận stack cô lập (opt-in):
+
+```bash
+cd ai-service
+AI_INTEGRATION_STACK_READY=true PLATFORM_TEST_PROJECT=auction-ai-verify \
+  PLATFORM_ENV_FILE=../.local/.env.ai-integration \
+  python -m pytest -m integration tests/test_p09_integration_fixtures.py
+```
+
+### 6.3. Bật/tắt `ai-service` khi đo p95 đặt bid (`T-P02`) & dọn dẹp an toàn
+
+Khi chạy bài đo so sánh `ai_disabled` vs `ai_enabled` ở `T-P02`:
+
+```bash
+# Baseline khi AI tắt
+docker compose --env-file .local/.env.ai-integration -p auction-ai-verify stop ai-service
+
+# Bật lại AI và đợi /readyz trả 200 trước khi đo chế độ ai_enabled
+docker compose --env-file .local/.env.ai-integration -p auction-ai-verify start ai-service
+```
+
+Dừng stack cô lập sau khi hoàn tất (tuyệt đối **không** dùng `-v` hoặc `prisma migrate reset` để giữ volume và lịch sử migration):
+
+```bash
+docker compose --env-file .local/.env.ai-integration -p auction-ai-verify down
+```

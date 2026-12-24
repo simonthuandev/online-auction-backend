@@ -1,5 +1,15 @@
 # AI platform changelog
 
+## R16 - Recommendation API and exposure log
+
+- Implemented the USER-protected recommendation routes for-me and similar
+  using R14/R15, with 1–50 limits and the D01 error envelope.
+- Added `RecommendationLog` in ai_db for successful response lists, including
+  cache hits and empty results. The log records UUIDs, scores, source, and time.
+- Recheck current auction metadata and eligibility before returning shortlists.
+- Marked both AI OpenAPI operations implemented and documented the P08 caller
+  fallback flow with its 800 ms deadline.
+
 ## P05 - Transactional outbox and fraud contract
 
 - Added `contracts/events/fraud.flagged.v1.json` for event
@@ -44,3 +54,64 @@
   reason selection, bidder-limit configuration, and post-auction score metadata.
 - F17 does not lock accounts or add a Notification consumer or `FRAUD_ALERT`
   enum; those remain owned by F18/P07.
+
+## P07 - Notification FRAUD_ALERT consumer and internal Auth admin recipients
+
+- Added internal route `GET /internal/auth/notification/admin-recipients` to
+  `contracts/openapi/auth.json` and `apps/auth-service` (`x-auth: "internal"`,
+  protected by `INTERNAL_NOTIFICATION_KEY`, excluded from KrakenD), returning
+  only `{ userIds }` of active `ADMIN` users without PII.
+- Added `FRAUD_ALERT` to `Notification.type` in
+  `contracts/openapi/notification.json`, `apps/notification-service/prisma/schema.prisma`,
+  and an additive Prisma migration (`ALTER TYPE "NotificationType" ADD VALUE 'FRAUD_ALERT'`).
+- Added RabbitMQ binding `['ai_exchange', 'fraud.flagged']` to
+  `queue.notification.events` in `libs/common/src/constants/rmq.constant.ts`,
+  added `InternalHttp.adminNotificationRecipients` in
+  `libs/common/src/platform/internal-http.ts`, and added a pre-transaction
+  `prepare` hook with fast-path `ProcessedEvent` dedupe in
+  `libs/common/src/platform/messaging.ts` so internal Auth lookups run outside
+  the 5s Prisma transaction timeout.
+- Implemented `NotificationConsumer` (`prepareFraudFlagged` / `handleFraudFlagged`)
+  and `buildNotificationsFromFraudFlagged` to persist `FRAUD_ALERT` records
+  with `{ caseId }` metadata inside `tx` and emit Socket.IO `/notifications`
+  (plus best-effort email template support when enabled) post-commit.
+
+## P08 - Static recommendation and admin fraud demo with client fallback
+
+- Added standalone static web demo under `ai-service/demo/` (`index.html`,
+  `styles.css`, `js/api.js`, `js/fallback.js`, `js/app.js`) served on
+  `http://localhost:3000` via `ai-service/app/demo/` (`python -m app.demo`) or
+  `python3 -m http.server 3000 --directory ai-service/demo`, calling KrakenD
+  without modifying any backend service, contract, or gateway config.
+- Implemented USER workflows: "Dành cho bạn" (`GET /api/recommendations/for-me`),
+  "Phiên tương tự" (`GET /api/auctions/{id}/similar`), and `view`/`watch`
+  event tracking (`POST /api/events` with `Idempotency-Key`), plus an 800 ms
+  `AbortController` client fallback to Auction/Product/Bids REST (`ACTIVE`
+  `ending_soon` and `PENDING` `starting_soon`, category enrichment via
+  `GET /api/products/{id}`, fail-closed `/bids` check, and deterministic
+  ranking).
+- Implemented ADMIN workflows: fraud stats (`GET /api/admin/fraud/cases/stats`),
+  filterable/paginated case table, case inspection and review (`CONFIRMED` /
+  `DISMISSED`), and a `FRAUD_ALERT` notifications shortcut panel
+  (`GET /api/notifications`).
+- Added automated unit tests (`ai-service/demo/tests/fallback.test.js` and
+  `ai-service/tests/test_demo.py`) and updated P08 documentation.
+
+## P09 - Isolated integration stack, fixtures, and locked load config
+
+- Added [`ai-service/tests/fixtures/load_config.json`](../ai-service/tests/fixtures/load_config.json)
+  locking the D01 isolated stack ports, `PLATFORM_DEMO_ENABLED=false` /
+  `AI_CONSUMER_ALLOW_DEMO=false` / `resetVolumes=false` safety flags, load
+  parameters (`30` warmup requests, `300` measured requests per route,
+  `concurrency=5`), p95 targets (`≤ 500 ms` with error rate reporting for
+  `for-me`/`similar`; `≤ 10%` p95 delta for valid bids with AI disabled vs
+  enabled), and `results/latency.csv` provenance columns for `T-P02`.
+- Added [`ai-service/tests/integration_fixtures.py`](../ai-service/tests/integration_fixtures.py)
+  with `IntegrationStackConfig` isolation guards (rejecting personal `.env`,
+  non-`verify`/`test` project names, non-`ai_db` URLs, and `-v`/`--volumes`/`reset`
+  compose flags), deterministic fixture builders (`seed=42`, schema-validated
+  RMQ envelopes, alternating valid bid schedule), and `check-stack` /
+  `seed-fixtures` REST helpers.
+- Added [`ai-service/tests/test_p09_integration_fixtures.py`](../ai-service/tests/test_p09_integration_fixtures.py)
+  covering unit validation and opt-in isolated stack readiness, and documented
+  the setup and benchmark runbook in Section 6 of [`docs/demo-runbook.md`](demo-runbook.md).

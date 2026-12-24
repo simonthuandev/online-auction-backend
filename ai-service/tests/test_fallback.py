@@ -1,8 +1,11 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
 from uuid import UUID
 
-from app.recommend.fallback import rank_cold_start, rank_fallback
+from app.recommend.cache import RecommendationItem, RecommendationResult
+from app.recommend.fallback import RecommendationService, rank_cold_start, rank_fallback
 from app.recommend.rank import Candidate, Signal
 
 NOW = datetime(2026, 12, 21, tzinfo=UTC)
@@ -46,3 +49,33 @@ def test_fallback_category_before_expiry_and_uuid() -> None:
         other.auction_id,
     ]
     assert all(0 <= item.score <= 1 for item in result.items)
+
+
+def test_revalidation_filters_auction_that_expires_during_bid_check(monkeypatch) -> None:
+    clock = [0.0]
+    monkeypatch.setattr("app.recommend.fallback.monotonic", lambda: clock[0])
+    item = candidate(20, 1, 1)
+    auction = AsyncMock()
+    auction.get_auction.return_value = {
+        "id": str(item.auction_id),
+        "productId": str(item.product_id),
+        "sellerId": str(item.seller_id),
+        "categoryId": str(item.category_id),
+        "status": "ACTIVE",
+        "startTime": (NOW - timedelta(hours=1)).isoformat(),
+        "endTime": (NOW + timedelta(milliseconds=100)).isoformat(),
+        "currentPrice": "100",
+        "startingPrice": "100",
+    }
+
+    async def delayed_bids(**kwargs):
+        clock[0] = 0.25
+        return {"items": [], "total": 0, "page": 1, "pageSize": 100}
+
+    auction.list_bids.side_effect = delayed_bids
+    service = RecommendationService(auction, AsyncMock())
+    cached = RecommendationResult((RecommendationItem(item.auction_id, 1.0),), "cold_start")
+    checked = asyncio.run(service._revalidate(cached, UUID(int=50), NOW, set()))
+    assert checked.items == ()
+    auction.get_auction.return_value["status"] = "ENDED"
+    assert asyncio.run(service._revalidate(cached, UUID(int=50), NOW, set())).items == ()

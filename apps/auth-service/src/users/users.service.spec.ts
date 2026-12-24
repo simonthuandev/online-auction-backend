@@ -441,11 +441,21 @@ describe('UsersService (Unit Tests)', () => {
       const patchHandler = http.get('auth_patch__api_auth_me');
       const adminRoleHandler = http.get('auth_patch__api_admin_users_id_role');
       const contactHandler = http.get('auth_get__internal_auth_users_id_contact');
+      const adminRecipientsHandler = http.get(
+        'auth_get__internal_auth_notification_admin-recipients',
+      );
 
       expect(getHandler).toBeDefined();
       expect(patchHandler).toBeDefined();
       expect(adminRoleHandler).toBeDefined();
       expect(contactHandler).toBeDefined();
+      expect(adminRecipientsHandler).toBeDefined();
+
+      mockPrisma.user.findMany.mockResolvedValueOnce([{ id: sampleAdmin.id }]);
+      const recipientsRes = await adminRecipientsHandler!(
+        {} as unknown as Parameters<typeof adminRecipientsHandler>[0],
+      );
+      expect(recipientsRes).toEqual({ userIds: [sampleAdmin.id] });
 
       mockPrisma.user.findUnique.mockResolvedValueOnce({
         id: sampleDbUser.id,
@@ -666,6 +676,40 @@ describe('UsersService (Unit Tests)', () => {
       await expect(service.getPublicProfile(sampleDbUser.id)).rejects.toThrow(
         NotFoundException,
       );
+    });
+  });
+
+  describe('getActiveAdminRecipientIds [P07]', () => {
+    it('returns only active ADMIN user UUIDs without PII', async () => {
+      const admin1 = '10000000-0000-4000-8000-000000000001';
+      const admin2 = '10000000-0000-4000-8000-000000000008';
+      mockPrisma.user.findMany.mockResolvedValue([
+        { id: admin1 },
+        { id: admin2 },
+      ]);
+
+      const result = await service.getActiveAdminRecipientIds();
+
+      expect(mockPrisma.user.findMany).toHaveBeenCalledWith({
+        where: {
+          role: 'ADMIN',
+          isActive: true,
+        },
+        select: {
+          id: true,
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      expect(result).toEqual({ userIds: [admin1, admin2] });
+      expect(Object.keys(result)).toEqual(['userIds']);
+    });
+
+    it('returns empty userIds array when no active admin exists', async () => {
+      mockPrisma.user.findMany.mockResolvedValue([]);
+
+      await expect(service.getActiveAdminRecipientIds()).resolves.toEqual({
+        userIds: [],
+      });
     });
   });
 });

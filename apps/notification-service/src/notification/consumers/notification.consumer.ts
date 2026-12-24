@@ -10,6 +10,8 @@ import {
   buildNotificationsFromBidPlaced,
   buildNotificationsFromAuctionEnded,
   buildNotificationsFromPaymentSucceeded,
+  buildNotificationsFromFraudFlagged,
+  validateFraudFlaggedEvent,
   type NotificationDraft,
 } from './notification-event.builder.js';
 import { toNotificationResponse } from '../notification.mapper.js';
@@ -75,6 +77,50 @@ export class NotificationConsumer {
       event.correlationId,
       drafts,
     );
+  }
+
+  /**
+   * Bước chuẩn bị trước transaction cho fraud.flagged:
+   * - Validate schema/payload trước để lỗi vĩnh viễn không gọi thừa sang Auth.
+   * - Gọi Auth nội bộ NGOÀI DB transaction (tránh vượt quá 5s Prisma transaction timeout).
+   */
+  async prepareFraudFlagged(event: IntegrationEvent): Promise<string[]> {
+    validateFraudFlaggedEvent(event);
+    return this.fetchAdminRecipientIds(event.correlationId);
+  }
+
+  /**
+   * Xử lý sự kiện fraud.flagged:
+   * - Tạo thông báo FRAUD_ALERT cho từng ADMIN đang hoạt động với metadata { caseId }.
+   * - Ghi DB trong transaction tx, phát socket & email best-effort sau commit.
+   */
+  async handleFraudFlagged(
+    tx: Transaction,
+    event: IntegrationEvent,
+    preloadedAdminIds?: string[],
+  ): Promise<(() => void) | void> {
+    validateFraudFlaggedEvent(event);
+    const adminIds =
+      preloadedAdminIds ??
+      (await this.fetchAdminRecipientIds(event.correlationId));
+    const drafts = buildNotificationsFromFraudFlagged(event, adminIds);
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
+  }
+
+  private async fetchAdminRecipientIds(
+    correlationId: string,
+  ): Promise<string[]> {
+    const res =
+      await this.internalHttp.adminNotificationRecipients(correlationId);
+    if (!res || !Array.isArray(res.userIds)) {
+      throw new Error('Invalid admin recipients response from auth-service');
+    }
+    return res.userIds;
   }
 
   /**
