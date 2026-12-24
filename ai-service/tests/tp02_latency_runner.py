@@ -18,6 +18,8 @@ from uuid import UUID, uuid4
 
 import httpx
 
+from app.projections.rest_client import AuctionRestClient
+from app.recommend.rank import _confirm_no_bid
 from tests.integration_fixtures import (
     REPO_ROOT,
     SEED_ACCOUNTS,
@@ -754,34 +756,16 @@ async def _confirm_user_has_not_bid(
     auction_id: str,
     current_user_id: str,
 ) -> bool:
-    page = 1
-    seen: set[str] = set()
-    try:
-        while True:
-            res = await client.get(
-                f"{gateway_url}/api/auctions/{auction_id}/bids",
-                params={"page": page, "pageSize": 100},
-            )
-            if res.status_code != 200:
-                return False
-            body = res.json()
-            rows = body.get("items")
-            total = body.get("total")
-            if not isinstance(rows, list) or not isinstance(total, int) or total < 0:
-                return False
-            for bid in rows:
-                bid_id = str(bid.get("id", "")).lower()
-                bidder_id = str(bid.get("bidderId", "")).lower()
-                if not _is_valid_uuid(bid_id) or not _is_valid_uuid(bidder_id):
-                    return False
-                if bidder_id == current_user_id.lower():
-                    return False
-                seen.add(bid_id)
-            if len(seen) >= total or not rows:
-                return True
-            page += 1
-    except httpx.HTTPError:
+    if not (_is_valid_uuid(auction_id) and _is_valid_uuid(current_user_id)):
         return False
+    source = AuctionRestClient(
+        f"{gateway_url.rstrip('/')}/api",
+        timeout_seconds=5,
+        retry_count=0,
+        retry_backoff_seconds=0,
+        client=client,
+    )
+    return await _confirm_no_bid(source, UUID(auction_id.strip()), UUID(current_user_id.strip()))
 
 
 async def _resolve_product_category(

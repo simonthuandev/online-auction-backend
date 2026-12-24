@@ -15,6 +15,7 @@ import pytest
 from tests.integration_fixtures import REPO_ROOT, load_benchmark_config
 from tests.tp02_latency_runner import (
     AiClientHttpError,
+    _confirm_user_has_not_bid,
     compute_percentile_ms,
     fetch_recommendations_with_fallback,
     summarize_scenario,
@@ -33,6 +34,27 @@ BIDDED_AUC_ID = "30000000-0000-4000-8000-000000000004"
 LATER_AUC_ID = "30000000-0000-4000-8000-000000000005"
 PROD_ID = "40000000-0000-4000-8000-000000000001"
 COMMIT_SHA = "b01e21036ddcc80eab5af53689918e82ba1837f1"
+
+
+@pytest.mark.parametrize("case", ["empty", "truncated", "duplicate", "wrong_auction", "wrong_page"])
+def test_fallback_bid_history_requires_complete_pages(case: str) -> None:
+    bid = {"id": str(uuid4()), "auctionId": GOOD_AUC_ID, "bidderId": SELLER_ID}
+    data = {"items": [], "total": 0, "page": 1, "pageSize": 100}
+    if case == "truncated":
+        data["total"] = 2
+    elif case == "duplicate":
+        data.update(items=[bid, bid], total=2)
+    elif case == "wrong_auction":
+        data.update(items=[{**bid, "auctionId": SOURCE_ID}], total=1)
+    elif case == "wrong_page":
+        data["page"] = 2
+
+    async def verify() -> bool:
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, json=data))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await _confirm_user_has_not_bid(client, "http://gateway", GOOD_AUC_ID, USER_ID)
+
+    assert asyncio.run(verify()) == (case == "empty")
 
 
 def test_percentile_and_scenario_summary_rules() -> None:

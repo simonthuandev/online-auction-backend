@@ -79,3 +79,44 @@ def test_revalidation_filters_auction_that_expires_during_bid_check(monkeypatch)
     assert checked.items == ()
     auction.get_auction.return_value["status"] = "ENDED"
     assert asyncio.run(service._revalidate(cached, UUID(int=50), NOW, set())).items == ()
+
+
+def test_revalidation_overlaps_detail_and_bid_check_and_filters_new_bid() -> None:
+    async def check() -> None:
+        item = candidate(20, 1, 1)
+        user = UUID(int=50)
+        detail_started = asyncio.Event()
+        bid_started = asyncio.Event()
+        auction = AsyncMock()
+
+        async def get_auction(*args, **kwargs):
+            detail_started.set()
+            await bid_started.wait()
+            return {
+                "id": str(item.auction_id),
+                "productId": str(item.product_id),
+                "sellerId": str(item.seller_id),
+                "status": item.status,
+                "startTime": (NOW - timedelta(hours=1)).isoformat(),
+                "endTime": (NOW + timedelta(hours=1)).isoformat(),
+                "currentPrice": "100",
+            }
+
+        async def list_bids(**kwargs):
+            bid_started.set()
+            await detail_started.wait()
+            bid = {
+                "id": str(UUID(int=51)),
+                "auctionId": str(item.auction_id),
+                "bidderId": str(user),
+            }
+            return {"items": [bid], "total": 1, "page": 1, "pageSize": 100}
+
+        auction.get_auction.side_effect = get_auction
+        auction.list_bids.side_effect = list_bids
+        service = RecommendationService(auction, AsyncMock())
+        cached = RecommendationResult((RecommendationItem(item.auction_id, 1.0),), "cold_start")
+        checked = await asyncio.wait_for(service._revalidate(cached, user, NOW, set()), timeout=2)
+        assert checked.items == ()
+
+    asyncio.run(check())
