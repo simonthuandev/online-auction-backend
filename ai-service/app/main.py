@@ -66,7 +66,11 @@ def create_app(settings_loader: Callable[[], Settings] = get_settings) -> FastAP
         application.state.relay = relay
         maintenance = ProjectionMaintenance(settings)
         application.state.projection_maintenance = maintenance
-        async with httpx.AsyncClient(timeout=settings.ai_source_timeout_seconds) as http:
+        # Live recommendation checks share this pool across concurrent API calls.
+        async with httpx.AsyncClient(
+            timeout=settings.ai_source_timeout_seconds,
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=50),
+        ) as http:
             application.state.recommendation_service = RecommendationService(
                 AuctionRestClient(
                     settings.auction_service_url,

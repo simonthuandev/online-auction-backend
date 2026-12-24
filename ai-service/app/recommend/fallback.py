@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.projections.models import AuctionProjection, BidProjection
+from app.projections.models import AuctionProjection
 from app.projections.rest_client import (
     AuctionRestClient,
     ProductRestClient,
@@ -166,29 +166,16 @@ class RecommendationService:
         ]
 
     async def _bid_ids(self, session: AsyncSession, user: UUID) -> set[UUID]:
-        projection = (
-            (
-                await session.execute(
-                    select(BidProjection.auction_id).where(BidProjection.bidder_id == user)
-                )
-            )
-            .scalars()
-            .all()
+        rows = await session.execute(
+            text(
+                'SELECT "auctionId" FROM "BidProjection" WHERE "bidderId" = :user '
+                'UNION ALL '
+                'SELECT "auctionId" FROM "Interaction" '
+                'WHERE "userId" = :user AND "type" = \'bid\''
+            ),
+            {"user": user},
         )
-        interactions = (
-            (
-                await session.execute(
-                    text(
-                        'SELECT "auctionId" FROM "Interaction" '
-                        'WHERE "userId" = :user AND "type" = \'bid\''
-                    ),
-                    {"user": str(user)},
-                )
-            )
-            .scalars()
-            .all()
-        )
-        return set(projection) | {UUID(str(value)) for value in interactions}
+        return {UUID(str(value)) for value in rows.scalars()}
 
     async def _detail(self, auction_id: UUID) -> Candidate:
         try:
@@ -239,28 +226,39 @@ class RecommendationService:
         source: UUID | None = None,
     ) -> RecommendationResult:
         started = monotonic()
+        slots = asyncio.Semaphore(CONCURRENCY)
 
-        async def confirm(item: RecommendationItem) -> Candidate | None:
-            if item.auction_id in bids or item.auction_id == source:
-                return None
-            if not await _confirm_no_bid(self.auction, item.auction_id, user):
-                return None
+        async def fetch_detail(auction_id: UUID) -> Candidate | None:
             try:
-                return await self._detail(item.auction_id)
+                async with slots:
+                    return await self._detail(auction_id)
             except SourceRestError:
                 return None
 
-        verified: list[tuple[RecommendationItem, Candidate]] = []
-        for start in range(0, len(result.items), CONCURRENCY):
-            batch = result.items[start : start + CONCURRENCY]
-            checks = await asyncio.gather(*(confirm(item) for item in batch))
-            verified.extend(
-                (item, live) for item, live in zip(batch, checks, strict=True) if live is not None
+        async def confirm_no_bid(auction_id: UUID) -> bool:
+            async with slots:
+                return await _confirm_no_bid(self.auction, auction_id, user)
+
+        async def confirm(item: RecommendationItem) -> Candidate | None:
+            live, no_bid = await asyncio.gather(
+                fetch_detail(item.auction_id), confirm_no_bid(item.auction_id)
             )
-        # Even an early batch can expire while later upstream checks are running.
+            return live if no_bid else None
+
+        candidates = [
+            item
+            for item in result.items
+            if item.auction_id not in bids and item.auction_id != source
+        ]
+        checks = await asyncio.gather(*(confirm(item) for item in candidates))
+        # A candidate can expire while another upstream check is running.
         final_now = now + timedelta(seconds=monotonic() - started)
         return RecommendationResult(
-            tuple(item for item, live in verified if eligible(live, user, final_now, bids)),
+            tuple(
+                item
+                for item, live in zip(candidates, checks, strict=True)
+                if live is not None and eligible(live, user, final_now, bids)
+            ),
             result.source,
         )
 
@@ -449,7 +447,7 @@ class RecommendationService:
             return now + timedelta(seconds=monotonic() - started)
 
         # Source lookup must precede cache lookup to preserve the 404/503 contract for R16.
-        origin = await self._category(await self._detail(source))
+        origin = await self._detail(source)
         key = CacheKey(user, "similar", limit, source)
         bids = await self._bid_ids(session, user)
         cached = self.cache.get(key)
@@ -458,6 +456,7 @@ class RecommendationService:
             if checked.items and checked == cached:
                 return checked
             self.cache.discard(key)
+        origin = await self._category(origin)
         candidates = await self._candidates(user, now, bids, origin.category_id, source)
         rows = (
             await session.execute(text('SELECT "productId", "weights" FROM "ProductVector"'))
