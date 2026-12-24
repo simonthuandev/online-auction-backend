@@ -688,6 +688,39 @@ R13 can load `auctions.csv` into auction projections and either seed
 `Idempotency-Key`) while ingesting `bid`/`won` through the broker projection
 path.
 
+## Offline recommendation comparison (T-R02)
+
+Run from `ai-service/` with a fresh R11 output directory:
+
+```powershell
+python -m app.simulate.recommendation --seed 42 --days 28 --users 60 --auctions-per-day 12 --output-dir "$env:TEMP/auction-tr02-r11"
+python -m app.recommend.evaluate --data "$env:TEMP/auction-tr02-r11" --out ../results/recommendation_metrics.csv
+python -m pytest tests/test_recommend_evaluate.py
+```
+
+The evaluator reuses the R11 manifest's UTC validation and test boundaries.
+It scores one query per user per day from the start of each split. At each
+cutoff it uses only earlier events and fits TF-IDF using listings published at
+or before that cutoff. After scoring, events in that day's window can contribute
+to the next snapshot. A relevant item is an eligible auction with a bid or win
+from the user within the next 24 hours, capped at the split boundary. Each
+auction is counted once. Macro averages include queries with at least one
+eligible relevant auction. The CSV also records unscored and empty queries.
+
+Popularity uses R16's time-decayed popularity component. Content-only uses
+cosine similarity to the user's time-decayed TF-IDF centroid. Hybrid combines
+the five R16 components. Cold-start queries have no prior visible interactions
+and use popularity across all three methods. R11's simulated test entrants are
+included starting in the test split. Every method uses the same candidates and
+breaks score ties by auction UUID.
+
+The grid uses 0.1 increments over nonnegative weights summing to one and
+includes the existing R16 defaults. Selection maximizes warm-start validation
+NDCG@10, then Recall@10, then uses fixed grid order. The test split is loaded
+after selecting weights. The CSV reports NDCG and Recall at 5 and 10 by method,
+split and cohort, with weights, seed, commit and input digest. These are offline
+metrics on synthetic data. Production R16 settings are unaffected.
+
 ## Product vectors and similar auctions (R12)
 
 R12 fits TF-IDF once per product snapshot. It uses title, description,
