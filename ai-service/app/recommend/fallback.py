@@ -169,7 +169,7 @@ class RecommendationService:
         rows = await session.execute(
             text(
                 'SELECT "auctionId" FROM "BidProjection" WHERE "bidderId" = :user '
-                'UNION ALL '
+                "UNION ALL "
                 'SELECT "auctionId" FROM "Interaction" '
                 'WHERE "userId" = :user AND "type" = \'bid\''
             ),

@@ -151,9 +151,7 @@ def test_model_mode_preserves_score_provenance(
                 raise RuntimeError("simulated inference failure")
             return [[0.1, 0.9]]
 
-    artifact = LoadedModelArtifact(
-        "test-model", ("bidder_tendency",), 0.8, True, Estimator()
-    )
+    artifact = LoadedModelArtifact("test-model", ("bidder_tendency",), 0.8, True, Estimator())
     monkeypatch.setattr("fraud.e5.load_compatible_artifact", lambda *_: artifact)
     config = replace(
         _config(mode="model"),
