@@ -1,6 +1,6 @@
 # Online Auction
 
-NestJS monorepo với sáu service độc lập: Auth, Product, Auction, Order, Payment và Notification. Mỗi service sở hữu database/Prisma Client riêng; REST qua KrakenD, event qua RabbitMQ và realtime qua Socket.IO/Redis.
+NestJS monorepo với sáu service độc lập (Auth, Product, Auction, Order, Payment, Notification), kèm **AI Service** (FastAPI Python 3.13, database riêng `ai_db`) cho phát hiện gian lận đặt giá và gợi ý phiên đấu giá, cùng trang **Demo UI tĩnh (`P08`)** tại `ai-service/demo/`. Mỗi service sở hữu database/client riêng; REST qua KrakenD, event qua RabbitMQ và realtime qua Socket.IO/Redis.
 
 ## Hướng dẫn chạy dự án lần đầu (sau clone)
 
@@ -26,10 +26,32 @@ docker compose up -d --build
 docker compose ps -a
 npm run db:seed
 npm run platform:check
+curl -fsS http://localhost:8080/api/ai/health
+curl -fsS http://localhost:8000/readyz
 npm run platform:smoke
 npm run platform:e2e
 ```
-Kiểm tra độ bền phân tán trên stack Compose tách biệt (`PLATFORM_DEMO_ENABLED=false`), xem hướng dẫn chạy demo chi tiết tại [docs/demo-runbook.md](docs/demo-runbook.md):
+Khởi chạy trang **Demo AI tĩnh (`P08`)** (gồm Gợi ý *Dành cho bạn* / *Phiên tương tự*, fallback 800 ms và màn hình Admin duyệt cảnh báo `FRAUD_ALERT`):
+```bash
+# Cách 1: không cần Python venv trên host
+python3 -m http.server 3000 --directory ai-service/demo
+
+# Cách 2: chạy qua module Python trong ai-service
+cd ai-service && python3 -m app.demo --port 3000
+```
+Mở `http://localhost:3000` (KrakenD CORS đã cho phép origin này).
+
+Kiểm tra nhanh toàn nền tảng & AI (khớp bản khóa `D-P01` / `T-P03`):
+```bash
+npm run contracts:check
+node scripts/platform/boundaries.mjs
+npm run typecheck
+npm run build:all
+npm run lint
+npm test
+node --test ai-service/demo/tests/fallback.test.js
+```
+Kiểm tra độ bền phân tán và stack tích hợp AI cô lập (`PLATFORM_DEMO_ENABLED=false`, không đụng DB/volume dev), xem hướng dẫn chi tiết tại [docs/demo-runbook.md](docs/demo-runbook.md):
 ```bash
 PLATFORM_TEST_PROJECT=auction-verify-resilience PLATFORM_ENV_FILE=.local/.env.integration npm run platform:e2e:resilience
 ```
@@ -46,6 +68,8 @@ PLATFORM_TEST_PROJECT=auction-verify-resilience PLATFORM_ENV_FILE=.local/.env.in
 | Order | `http://localhost:3004` |
 | Payment | `http://localhost:3005` |
 | Notification | `http://localhost:3006` |
+| AI service | `http://localhost:8000` |
+| AI Demo UI (`P08`) | `http://localhost:3000` *(chạy từ `ai-service/demo/`)* |
 | Auction socket namespace | `http://localhost:3003/auctions` |
 | Notification socket namespace | `http://localhost:3006/notifications` |
 | RabbitMQ management | `http://localhost:15672` |
@@ -125,26 +149,39 @@ Không dùng `down -v`, `prisma migrate reset` hoặc xóa volume để chữa l
 docker compose -f docker-compose.yml up -d --build
 ```
 
-File gốc không có watcher, source mount, cổng DB/Redis hoặc adapter demo. Auction/Notification có cổng cho socket; HTTP bảo vệ vẫn xác minh JWT khi truy cập trực tiếp. Toàn bộ 42 endpoint hợp đồng trên cả 6 service đều đã được triển khai (`POST /api/payments` với phương thức `VNPAY` trả `501` nếu chưa cấu hình `VNPAY_*`). Đưa lên môi trường từ xa cần TLS cho REST/socket và origin phù hợp; Compose hiện tại là baseline đóng gói, không tự cấp certificate.
+File gốc không có watcher, source mount, cổng DB/Redis hoặc adapter demo. Auction/Notification có cổng cho socket; HTTP bảo vệ vẫn xác minh JWT khi truy cập trực tiếp (cả qua KrakenD lẫn truy cập thẳng cổng service). Toàn bộ 42 endpoint của 6 service NestJS và 8 endpoint AI (`contracts/openapi/ai.json`) đều đã được triển khai, kèm route nội bộ Auth `GET /internal/auth/notification/admin-recipients` và loại thông báo `FRAUD_ALERT` (`POST /api/payments` với phương thức `VNPAY` trả `501` nếu chưa cấu hình `VNPAY_*`). Ở bản khóa v1, hai artifact RF/LGBM đều `runtime_compatible=false` nên `ai-service` mặc định fail-closed và chạy luật `rules-v1` (xem [docs/LIMITATIONS.md](docs/LIMITATIONS.md)). Đưa lên môi trường từ xa cần TLS cho REST/socket và origin phù hợp; Compose hiện tại là baseline đóng gói, không tự cấp certificate.
 
 ## Kiến trúc và phân công
 
 ```text
-Client REST → KrakenD → Auth / Product / Auction / Order / Payment / Notification
-                         ↓ mỗi service dùng database và role riêng
+Client REST → KrakenD → Auth / Product / Auction / Order / Payment / Notification / AI
+                         ↓ mỗi service dùng database và role riêng (gồm ai_db)
 
-Auction ── internal REST ──→ Product
-Payment ── internal REST ──→ Order
-Auction / Payment ── outbox → RabbitMQ → các consumer tương ứng
+Auction      ── internal REST ──→ Product
+Payment      ── internal REST ──→ Order
+Notification ── internal REST ──→ Auth (admin-recipients, UUID only)
+AI           ── internal REST ──→ Auction / Product (projection bootstrap & revalidation)
+
+Auction / Payment ── outbox → RabbitMQ (auction_exchange) → consumers (gồm queue.ai.events)
+AI                ── outbox → RabbitMQ (ai_exchange / fraud.flagged) → Notification (FRAUD_ALERT)
 
 Client Socket.IO → Auction / Notification ↔ Redis adapter
+Demo UI (P08)    → KrakenD (800 ms client fallback sang Auction/Product REST khi AI lỗi)
 ```
 
-| Người phụ trách | Service | Phạm vi nghiệp vụ tiếp theo |
+| Người phụ trách | Service | Phạm vi nghiệp vụ |
 | --- | --- | --- |
-| Thành viên 1 | Auth, Auction | Tài khoản/quyền; tạo phiên, bid, đóng phiên, phát event |
-| Thành viên 2 | Product, Notification | Catalog/reservation; lưu và phát thông báo |
-| Thành viên 3 | Payment, Order | Thanh toán/callback; tạo và quản lý đơn từ event |
+| Thành viên 1 (Thuận) | Auth, Auction | Tài khoản/quyền; tạo phiên, bid, đóng phiên, phát event |
+| Thành viên 2 (Tuấn) | Product, Notification | Catalog/reservation; lưu và phát thông báo (`FRAUD_ALERT`) |
+| Thành viên 3 (A Thi) | Payment, Order | Thanh toán/callback; tạo và quản lý đơn từ event |
+
+Phân công tích hợp **AI Service** (xem [docs/HANDOVER.md](docs/HANDOVER.md)):
+
+| Người phụ trách | Nhánh AI | Phạm vi |
+| --- | --- | --- |
+| Thuận | Gian lận (Fraud) | Đặc trưng chung, E1–E5, scoring realtime/post-auction, API admin duyệt case, model cards |
+| Khoa | Gợi ý (Recommendation) | Simulator hành vi, TF-IDF, tương tác/hồ sơ, hybrid rank, cold-start/cache, API gợi ý & đánh giá offline |
+| Tuấn | Tích hợp / Platform / Demo | FastAPI khung, consumer/inbox, projection, outbox `fraud.flagged`, Compose/KrakenD, Notification `FRAUD_ALERT`, Demo P08, E2E/p95/bàn giao |
 
 Mỗi service sở hữu DB, generated Prisma Client và business behavior của mình. Dùng chung PostgreSQL server và monorepo vẫn phù hợp với kiến trúc này, vì quyền truy cập và ranh giới dữ liệu được tách. Không import code của app khác, query DB app khác, tạo foreign key hoặc SQL join xuyên service. Khi cần dữ liệu ngoài service, dùng REST contract hoặc event.
 
@@ -167,12 +204,18 @@ Socket server nằm trong Auction và Notification, **không có container socke
 | `docker-compose.yml` | Toàn bộ stack runtime |
 | `docker-compose.override.yml` | Tự merge khi dev: watcher, source mount, cổng hạ tầng và demo |
 | `scripts/platform/` | Setup, migration, generator, smoke và kiểm thử nâng cao |
+| `ai-service/` | FastAPI AI service (Fraud & Recommendation), Alembic migrations, tests |
+| `ai-service/demo/` | Trang demo tĩnh `P08` với fallback client 800 ms |
+| `ai-service/models/` | Artifact offline E2/E3, metadata, model card và quy tắc chọn model |
+| `results/` | CSV thực nghiệm, độ trễ p95, báo cáo xác nhận nền tảng và Bug Log |
 | `.github/workflows/platform.yml` | Checks và integration CI |
 | `.local/` | Key và báo cáo local; không gửi lên Git |
 
 ## Hợp đồng và chia việc
 
-- Phần AI: [Bản chốt hợp đồng D01](docs/D01_CONTRACT_DECISIONS.md) và [Sheet nhiệm vụ](Task_Plan_AI.xlsx).
+- **Bàn giao AI (`D11`):** [docs/HANDOVER.md](docs/HANDOVER.md), [docs/LIMITATIONS.md](docs/LIMITATIONS.md), [docs/CHANGELOG_AI.md](docs/CHANGELOG_AI.md).
+- **Bằng chứng kiểm thử & CSV đã khóa:** [Báo cáo xác nhận nền tảng](results/platform_verification_report.md), [Độ trễ p95](results/latency.csv), [Tóm tắt Fraud E5](results/fraud_e5_summary.md), [Đánh giá gợi ý offline](results/recommendation_metrics.csv), [Bug Log](results/Bug_Log.md).
+- **Tài liệu AI:** [README AI](ai-service/README.md), [Demo P08](ai-service/demo/README.md), [Model Artifacts](ai-service/models/README.md), [Bản chốt hợp đồng D01](docs/D01_CONTRACT_DECISIONS.md), [Sheet nhiệm vụ](Task_Plan_AI.xlsx).
 - [Hướng dẫn nhận việc](docs/platform-handover.md)
 - [Kịch bản chạy demo (Runbook)](docs/demo-runbook.md)
 - [Thiết kế dữ liệu](docs/data-model.md)
