@@ -115,3 +115,39 @@
 - Added [`ai-service/tests/test_p09_integration_fixtures.py`](../ai-service/tests/test_p09_integration_fixtures.py)
   covering unit validation and opt-in isolated stack readiness, and documented
   the setup and benchmark runbook in Section 6 of [`docs/demo-runbook.md`](demo-runbook.md).
+
+## T-P01 - Duplicate, rollback, retry, and DLQ reliability verification
+
+- Added unit and real PostgreSQL/RabbitMQ integration tests for `ai-service`
+  (`ai-service/tests/test_tp01_reliability.py`,
+  `ai-service/tests/test_tp01_reliability_integration.py`) verifying single
+  `FraudScore`/`FraudCase`/`OutboxEvent` creation on duplicate events,
+  transactional rollback of `ProcessedEvent` on injected faults, retry
+  recovery, and DLQ routing/replay.
+- Added unit and integration tests for `notification-service`
+  (`apps/notification-service/src/notification/consumers/fraud-alert-reliability*.spec.ts`)
+  verifying deduplicated `FRAUD_ALERT` delivery, transient Auth retry,
+  PostgreSQL rollback, and DLQ routing for invalid/malformed messages.
+
+## T-P02 - E2E gateway/JWT/fraud/recommend, outage fallback, and p95 latency benchmark
+
+- Added E2E and resilience test suites in `ai-service/tests/tp02_latency_runner.py`,
+  `ai-service/tests/test_tp02_e2e_and_latency.py`, and
+  `ai-service/tests/test_tp02_e2e_integration.py` covering KrakenD/direct
+  JWT & RBAC enforcement, `bid -> FraudCase -> FRAUD_ALERT -> admin review`,
+  both recommendation routes, 800 ms timeout fallback, and AI outage/recovery.
+- Recorded real isolated gateway benchmark results (30 warmup + 300 measured
+  requests @ concurrency 5, `seed=42`) in [`results/latency.csv`](../results/latency.csv),
+  later hardened and optimized in `66c0295`.
+
+## T-P03 - Platform verification and blocking-issue closure
+
+- Fixed Ruff formatting drift detected on `main` in
+  `ai-service/app/recommend/fallback.py` and `ai-service/tests/test_fraud_e5.py`
+  (`ca7f725`), restoring `ruff format --check app tests` (`122 files already formatted`).
+- Executed full contract, boundary, Prisma schema, 6-service typecheck/build/lint,
+  unit, 15-spec backend integration, 11-step Golden Flow E2E, legacy Auth
+  migration upgrade, 12-check platform smoke (on isolated `auction-ai-verify`
+  with `PLATFORM_DEMO_ENABLED=true`), P08 JS fallback, and `ai-service`
+  verification; published results and open non-blocking notes in
+  [`results/platform_verification_report.md`](../results/platform_verification_report.md).
