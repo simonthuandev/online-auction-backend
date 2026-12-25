@@ -195,8 +195,11 @@ Nguồn: [D-P01](HANDOVER.md).
   severity High, regression test đã thêm.
 - `T-F04-E5-L01`: RF/LGBM `runtime_compatible=false`; model-mode E5 bị chặn
   đến khi có artifact tương thích.
-- `T-F04-E5-L02`: test handler-equivalence Postgres tồn tại nhưng skip vì
-  `AI_TEST_DATABASE_URL` chưa được đặt; cần Docker/Postgres.
+- `T-F04-E5-L02`: lượt báo cáo E5 ban đầu bỏ qua ca đối chiếu điểm với
+  handler vì thiếu `AI_TEST_DATABASE_URL`. Ca này đã đạt khi kiểm tra lại
+  trên PostgreSQL cô lập. Để tái lập, trỏ `AI_TEST_DATABASE_URL` đến
+  `ai_db` kiểm thử riêng và chạy
+  [test_fraud_post_auction_integration.py](../ai-service/tests/test_fraud_post_auction_integration.py).
 - `T-F04-E5-L03`: Notification/outbox/gateway/system latency ngoài phạm vi
   T-F04.
 
@@ -212,7 +215,7 @@ python -m app.fraud.train --input ../data/uci_shill_bidding.csv --output-metrics
 python -m app.fraud.train e2 --data ../data/uci_shill_bidding.csv --out ../results --models models --e1-config ../results/fraud_e1_config.json --e1-predictions ../results/fraud_e1_predictions.csv --e1-metrics ../results/fraud_e1.csv --comparison ../results/fraud_e1_e2_e3_comparison.csv --seed 42 --n-splits 5
 python -m app.fraud.train e3 --data ../data/uci_shill_bidding.csv --out ../results --models models --e1-config ../results/fraud_e1_config.json --e1-predictions ../results/fraud_e1_predictions.csv --e1-metrics ../results/fraud_e1.csv --comparison ../results/fraud_e1_e2_e3_comparison.csv --seed 42 --n-splits 5
 python -m app.fraud.compare --data ../data/uci_shill_bidding.csv --out ../results/tf03 --models-dir models --e1-predictions ../results/fraud_e1_predictions.csv --seed 42 --n-splits 5 --inner-n-splits 3 --n-estimators 300 --repeat 2
-python -m fraud.e5 --config fraud/e5_config.json --out ../results/fraud_e5.csv
+python -m fraud.e5 --config fraud/e5_config.json --out "$env:TEMP/fraud_e5-after-fix.csv" --after-fix
 python -m pytest tests/test_fraud_features.py tests/test_fraud_train.py tests/test_fraud_compare.py tests/test_fraud_e5.py
 ```
 
