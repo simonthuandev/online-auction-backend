@@ -139,7 +139,9 @@ Theo sheet `Rủi ro và cắt giảm` trong `Task_Plan_AI.xlsx`, 6 mục tùy c
    - Theo [recommendation_fallback_runs.csv](../results/recommendation_fallback_runs.csv), full suite `ai-service` gặp vấn đề tắt `TestClient` ở `tests/test_framework_errors.py` trên Windows nhưng chạy xanh trên Linux Docker (`T-R03` & `T-P03`).
    - 2 test UCI (`test_fraud_eda.py`, `test_fraud_train.py`) được skip khi chạy container không mount `data/uci_shill_bidding.csv`.
 5. **Đồng bộ trạng thái trên workbook `Task_Plan_AI.xlsx`:**
-   - Một số dòng đã merge trên `main` chưa được cập nhật tay cột `Trạng thái` trong file nhị phân `Task_Plan_AI.xlsx`; tại mốc đóng băng này, lịch sử merge trên `main` (`3f6873e`) là nguồn chuẩn đối chiếu.
+   - Một số dòng đã merge trên `main` chưa được cập nhật tay cột `Trạng thái` trong file nhị phân `Task_Plan_AI.xlsx`; tại mốc đóng băng này, lịch sử merge trên `main` (`36369a4` cùng PR `D-P03`) là nguồn chuẩn đối chiếu.
+6. **Giới hạn fallback trên UI tĩnh P08 (`D-R02`):**
+   - Trong `ai-service/demo/js/app.js`, nhánh fallback đọc `principal.sub`, trong khi `GET /api/auth/me` trả UUID người dùng ở trường `id`. Khi bật checkbox *Mô phỏng AI lỗi / timeout* ngay trên UI, giao diện hiện `fallback (REST)` kèm lý do `missing_user_id` (`0` phiên). Gọi trực tiếp module `ai-service/demo/js/fallback.js` với `principal.id` hoạt động đầy đủ (`for-me` trả 5 phiên, `similar` trả 4 phiên và loại phiên đã bid/nguồn). Giữ nguyên code trong giai đoạn đóng băng và ghi nhận để chỉnh sửa ở bản cập nhật sau `v0.2.0`.
 
 ---
 
@@ -149,10 +151,10 @@ Theo sheet `Rủi ro và cắt giảm` trong `Task_Plan_AI.xlsx`, 6 mục tùy c
 | --- | :---: | --- | --- | :---: | --- |
 | `D-F01` | D11 | Thuận | Chốt model card và hạn chế gian lận | Done (`#110`, `e626f0c`) | [LIMITATIONS.md](LIMITATIONS.md); [ai-service/models/](../ai-service/models/) |
 | `D-R01` | D11 | Khoa | Ghi phương pháp và giới hạn gợi ý | Done (`#108`, `6affa2e`) | [LIMITATIONS.md](LIMITATIONS.md); mục 6.1 dưới đây |
-| `D-P02` | D11 | Tuấn | Bàn giao stack và hướng dẫn chạy tổng hợp | Done *(PR `D-P02`)* | [README.md](../README.md); [.env.example](../.env.example); mục 6.2 dưới đây |
-| `D-F02` | D12 | Thuận | Diễn tập duyệt cảnh báo (`bid → case → duyệt/loại`) | Done | Mục 6.3 dưới đây |
-| `D-R02` | D12 | Khoa | Diễn tập hai khối gợi ý & fallback | Todo | Mục 6.3 dưới đây |
-| `D-P03` | D12 | Tuấn | Chạy lại bản bàn giao trên stack riêng và gắn tag | Todo | Mục 6.4 dưới đây; PR/tag release |
+| `D-P02` | D11 | Tuấn | Bàn giao stack và hướng dẫn chạy tổng hợp | Done (`#111`, `8abb818`) | [README.md](../README.md); [.env.example](../.env.example); mục 6.2 dưới đây |
+| `D-F02` | D12 | Thuận | Diễn tập duyệt cảnh báo (`bid → case → duyệt/loại`) | Done (`#113`, `36369a4`) | Mục 6.3 dưới đây |
+| `D-R02` | D12 | Khoa | Diễn tập hai khối gợi ý & fallback | Done (`#112`, `93bcb56`) | Mục 6.3 dưới đây |
+| `D-P03` | D12 | Tuấn | Chạy lại bản bàn giao trên stack riêng và gắn tag | Done *(PR `D-P03`)* | Mục 6.4 dưới đây; tag `v0.2.0` |
 
 ### 6.1. Phương pháp & giới hạn đề xuất (`D-R01` — Khoa)
 
@@ -421,6 +423,56 @@ console.table([forMe, similar].map(({ source, items }) => ({ source, items: item
 
 **Chốt phần benchmark.** Theo [CSV độ trễ T-P02](../results/latency.csv), có 1.200/1.200 request thành công, với 30 lượt làm nóng và 300 lượt đo mỗi kịch bản ở mức đồng thời 5. `for-me` đạt p95 **504,154 ms** và vượt mục tiêu **500 ms**. `similar` đạt **439,704 ms**. p95 bid tăng từ **66,059 ms** lên **69,572 ms** khi bật AI, tương đương **5,3%**, trong ngưỡng **10%**. Đây là số đo qua KrakenD của T-P02. Số phiên hiển thị trong bảng diễn tập dùng để xác nhận hành vi và bộ lọc.
 
-### 6.4. Xác nhận bản bàn giao & gắn tag (`D-P03` — Tuấn)
+### 6.4. Xác nhận bản bàn giao, Walkthrough cuối & Tag phát hành (`D-P03` — Tuấn)
 
-- _Chờ `D-P03` ghi tag release, SHA commit khớp bản chạy lại trên stack cô lập, kết quả xác nhận cuối và walkthrough._
+#### 6.4.1. Trạng thái PR đã gộp & commit xác nhận
+
+- **Baseline đã chạy lại:** nhánh `main`, commit `36369a4178cccf5b2ac672e6104e5a649795b938` (sau merge PR `#113`).
+- **Chuỗi PR đã gộp trước `D-P03`:** toàn bộ **40/40** task trước `D-P03` (`P01–P09`, `F10–F18`, `R10–R16`, `T-P01–T-P03`, `T-F01–T-F04`, `T-R01–T-R03`, `D-P01` `#109`, `D-R01` `#108`, `D-F01` `#110`, `D-P02` `#111`, `D-R02` `#112`, `D-F02` `#113`). PR `D-P03` hoàn thiện **41/41** task `Must` của kế hoạch AI.
+- **Tuân thủ đóng băng code:** `D-P03` chỉ cập nhật `docs/HANDOVER.md`, không sửa code ứng dụng, contract hay migration.
+
+#### 6.4.2. Kết quả chạy lại bản bàn giao trên stack cô lập (`auction-ai-verify`)
+
+Chạy lúc `2026-12-25T16:26Z` (`2026-12-25 23:26 GMT+7`) trên stack Compose riêng `auction-ai-verify` (không chạm `.env`, stack `online-auction` hay volume dev; không dùng `-v`/`reset`).
+
+| Hạng mục kiểm chứng | Kết quả thực tế | Trạng thái |
+| --- | --- | :---: |
+| `npm run contracts:check` | `Contracts match generated artifacts.` | PASS |
+| `node scripts/platform/boundaries.mjs` | `Service ownership boundaries pass.` | PASS |
+| `npm run db:validate` | Cả 6 Prisma schema hợp lệ | PASS |
+| `npm run typecheck` (6 service NestJS) | Exit `0` | PASS |
+| `npm run build:all` (6 service NestJS) | Rspack `2.2.8` build sạch (`34–111 ms`/service) | PASS |
+| `npm run lint` | `0 warnings, 0 errors` trên `152 files` (`111 rules`) | PASS |
+| `npm test` | `38 passed \| 15 skipped (53)` files; `469 passed \| 50 skipped (519)` tests *(skipped: `*.integration.spec.ts`)* | PASS |
+| `node --test ai-service/demo/tests/fallback.test.js` | `15 pass, 0 fail` | PASS |
+| SHA-256 `rf-3e24ffb-f23a8d4e33c2.joblib` | `5a8a0c18f6b2a52a44fb5a862c2a6c2d66a3cf59fe9ff1439acfa9ecdf57ae37` (khớp [models/README.md](../ai-service/models/README.md)) | PASS |
+| SHA-256 `lgbm-3e24ffb-fa619d1d6b9f.joblib` | `f36238e8570934e39ac338c0663136ebd897bc39dd305a916b29532a107e465d` (khớp [models/README.md](../ai-service/models/README.md)) | PASS |
+| `ai-service` `ruff check` / `ruff format --check` / `mypy app` | `All checks passed!`, `122 files already formatted`, `Success: no issues found in 73 source files` | PASS |
+| `ai-service` unit `pytest -m "not integration"` | `254 passed, 2 skipped, 33 deselected` (`27.66s`; 2 skipped cần UCI CSV ngoài container) | PASS |
+| `.env.example` nạp vào `Settings(_env_file=...)` | `0` secret thật, `AI_CONSUMER_ROUTING_KEYS` hợp lệ, mặc định đúng `2/3` & `1/3` (`ENV_EXAMPLE_SETTINGS_OK`) | PASS |
+| `platform:check` & `check-stack` (Pha A, `PLATFORM_DEMO_ENABLED=false`) | Cả 7 service `ready`, `aiReadyz` 4 dependency `ready`, `demoProbeDisabled: true` | PASS |
+| `platform:e2e` (Pha A) | `11/11` bước Golden Flow PASS, `0` DLQ mới | PASS |
+| `test_tp02_e2e_integration.py -k "not outage"` (Pha A) | `4 passed, 1 deselected` (`67.15s`: JWT/RBAC, 2 API gợi ý, `bid → FraudCase → FRAUD_ALERT → review`, timeout 800 ms fallback) | PASS |
+| `platform:smoke` (Pha B, `.local/.env.tp03-smoke`, `PLATFORM_DEMO_ENABLED=true`) | `12/12` checks PASS (`.local/smoke-report.json` lúc `2026-12-25T16:26:26.449Z`; đã `down` không `-v` và xóa file tạm) | PASS |
+
+#### 6.4.3. Walkthrough bàn giao cuối cùng (5 bước chuẩn)
+
+1. **Khởi động từ clone sạch:** theo [README.md](../README.md) (`npm ci` → `npm run setup:dev` → `npm run db:generate -- all` → `docker compose up -d --build` → `npm run db:seed` → `npm run platform:check` + kiểm tra `/api/ai/health` và `/readyz`).
+2. **Xác nhận nghiệp vụ nền tảng & hợp đồng:** chạy `npm run contracts:check`, `node scripts/platform/boundaries.mjs`, `npm run typecheck`, `npm run build:all`, `npm run lint`, `npm test` và `npm run platform:e2e` (chi tiết xem [platform_verification_report.md](../results/platform_verification_report.md)).
+3. **Demo USER — Gợi ý & Fallback (`D-R02`):** phục vụ `ai-service/demo/` tại `http://localhost:3000`, đăng nhập `bidder2@auction.test` (`cold_start`) và `bidder@auction.test` (`hybrid`/`content`), gửi `view`/`watch` (`POST /api/events`), thử fallback 800 ms / tắt AI vẫn đặt bid `201` (lưu ý giới hạn UI `principal.sub` vs `id` ở mục `5.2`).
+4. **Demo ADMIN — Cảnh báo `FRAUD_ALERT` & Duyệt case (`D-F02`):** đăng nhập `admin@auction.test`, kiểm tra panel `FRAUD_ALERT` (`metadata: { caseId }`), xem chi tiết `rules-v1` (`stage=post_auction`), duyệt `CONFIRMED` hoặc `DISMISSED` có ghi chú, thử duyệt lặp (`200`) / quyết định xung đột (`409`) và xác nhận tài khoản bidder vẫn `isActive=true`.
+5. **Đối chiếu bằng chứng & hạn chế:** tra cứu bảng chỉ mục tại mục `6.2.5`, lịch sử thay đổi tại [CHANGELOG_AI.md](CHANGELOG_AI.md), hướng dẫn vận hành cô lập tại [demo-runbook.md](demo-runbook.md).
+
+#### 6.4.4. Danh sách hạn chế đã lưu & quy trình gắn tag `v0.2.0`
+
+- **Nơi lưu hạn chế chính thức:**
+  - Hạn chế tổng hợp gian lận & gợi ý: [LIMITATIONS.md](LIMITATIONS.md).
+  - Giới hạn mở cấp hệ thống/bàn giao (gồm `for-me` `p95=504.154 ms`, artifact RF/LGBM `runtime_compatible=false`, UI P08 `principal.sub` vs `id`, điều kiện chạy test cô lập): mục `5.2` của tài liệu này.
+  - Bug & giới hạn E5: [Bug_Log.md](../results/Bug_Log.md) và [fraud_e5_summary.md](../results/fraud_e5_summary.md).
+- **Tag phát hành mục tiêu:** `v0.2.0` (annotated tag, gắn trên **merge commit của PR `feat/D-P03` trên `main`** sau khi gộp PR).
+
+```bash
+git checkout main && git pull --ff-only origin main
+git tag -a v0.2.0 -m "Release v0.2.0: Online Auction Backend + AI Fraud & Recommendation Handover"
+git push origin v0.2.0
+```
