@@ -315,7 +315,60 @@ Chi tiết đầy đủ nằm tại [LIMITATIONS.md](LIMITATIONS.md) và [ai-ser
 ### 6.3. Kịch bản diễn tập Demo D12 (`D-F02` — Thuận & `D-R02` — Khoa)
 
 - _Chờ `D-F02` bổ sung luồng diễn tập `bid → case → duyệt/loại` và điều kiện mở model runtime._
-- _Chờ `D-R02` bổ sung luồng diễn tập người mới, người có lịch sử, phiên tương tự, fallback và benchmark._
+
+#### D-R02 — Diễn tập hai khối gợi ý
+
+**Chuẩn bị.** Dựng stack tích hợp riêng và seed bốn tài khoản theo [mục 6 của runbook](demo-runbook.md). Dùng stack mới để `bidder2@auction.test` chưa có tương tác. Fixture seed `42` tạo `view` và `watch` cho `bidder@auction.test`. Đặt Gateway URL trong demo là `http://127.0.0.1:18080` và đọc mật khẩu seed từ file env kiểm thử. Dùng UUID thực từ manifest vì mỗi lượt seed tạo phiên mới.
+
+Để minh họa `similar` trả `content`, tạo vector từ sản phẩm thật của fixture. Từ `ai-service/` trong PowerShell, đặt `PLATFORM_ENV_FILE` và `PLATFORM_TEST_PROJECT` như runbook, đồng thời đặt `AI_DATABASE_URL` theo URL của **`ai_db` kiểm thử** trong cùng file env. Dùng chính `productId` do REST trả về.
+
+```powershell
+$manifestPath = Join-Path $env:TEMP ("dr02-" + [guid]::NewGuid().ToString("N") + ".json")
+$catalogPath = [IO.Path]::ChangeExtension($manifestPath, "csv")
+python -m tests.integration_fixtures seed-fixtures --seed 42 --manifest $manifestPath
+$fixture = Get-Content $manifestPath -Raw | ConvertFrom-Json
+$catalog = foreach ($id in $fixture.products.PSObject.Properties.Value) {
+    $p = Invoke-RestMethod "$($fixture.gatewayUrl)/api/products/$id"
+    $category = if ($p.category.name) { $p.category.name } else { $p.categoryId }
+    [pscustomobject]@{
+        productId = $p.id
+        title = $p.title
+        description = $p.description
+        category = $category
+        condition = $p.condition
+    }
+}
+$catalog | Export-Csv -Path $catalogPath -NoTypeInformation -Encoding utf8
+python -m app.recommend.rebuild_vectors --auctions-csv $catalogPath
+```
+
+**Thao tác và kết quả.** Mở P08 ở `http://localhost:3000` theo mục 6.2.4. Lượt diễn tập ngày 25/12/2026 chạy bằng Chromium headless với fixture `42`, 7 vector sản phẩm và stack `auction-dr02-verify-930dce8d` tại commit `daa637a`.
+
+| Bước | Thao tác | Kết quả quan sát |
+| --- | --- | --- |
+| Người mới | Đăng nhập `bidder2@auction.test` rồi mở **Dành cho bạn** trước khi gửi tương tác. | `cold_start`, 7 phiên. |
+| Người có lịch sử | Đăng xuất, đăng nhập `bidder@auction.test` rồi mở **Dành cho bạn**. | `hybrid`, 5 phiên. |
+| Phiên tương tự | Nhập UUID đầu tiên trong `benchmarkPoolAuctionIds`, bấm **Tìm tương tự**. | `content`, 5 phiên. Phiên nguồn được loại. |
+| Fallback qua UI | Đặt một bid hợp lệ qua API, rồi bật **Mô phỏng AI lỗi / timeout** và chạy lại cả hai khối. | Bid trả `201`. Cả hai khối hiện `fallback (REST)` nhưng trả 0 phiên với lý do `missing_user_id`. |
+| Fallback qua module P08 | Gọi hai hàm fallback từ Console với UUID đã xác minh theo hướng dẫn bên dưới. | `for-me` trả 5 phiên, `similar` trả 4 phiên. Cả hai loại phiên đã bid. `similar` loại cả phiên nguồn. |
+| Phục hồi | Tắt checkbox và bấm lại **Dành cho bạn**. | `hybrid`, 4 phiên. Phiên đã bid vẫn được loại. |
+
+Để thử bước đặt bid, lấy `currentPrice` và `bidIncrement` của một phiên `ACTIVE` khác phiên nguồn rồi gọi `POST /api/auctions/{id}/bids` với USER JWT của `bidder@auction.test`, `Idempotency-Key` mới và `amount` là chuỗi `currentPrice + bidIncrement`. UI P08 hiện đọc `principal.sub` khi lọc fallback, còn `GET /api/auth/me` trả UUID ở `id`. Vì vậy kết quả fallback đầy đủ ở trên được xác nhận bằng module P08 với `id` từ API đã xác thực. Có thể tái lập trong Console của tab demo local sau khi đăng nhập và nhập UUID phiên nguồn.
+
+```javascript
+const { createGatewayClient } = await import('/js/api.js');
+const { loadForMeRecommendations, loadSimilarRecommendations } = await import('/js/fallback.js');
+const client = createGatewayClient({ baseUrl: document.getElementById('gatewayUrl').value });
+const token = localStorage.getItem('auction_ai_demo_access_token');
+const { data: principal } = await client.getMe(token);
+const sourceAuctionId = document.getElementById('similarAuctionIdInput').value.trim();
+const options = { token, currentUserId: principal.id, limit: 10, simulateAiFailure: true };
+const forMe = await loadForMeRecommendations(client, options);
+const similar = await loadSimilarRecommendations(client, { ...options, sourceAuctionId });
+console.table([forMe, similar].map(({ source, items }) => ({ source, items: items.length })));
+```
+
+**Chốt phần benchmark.** Theo [CSV độ trễ T-P02](../results/latency.csv), có 1.200/1.200 request thành công, với 30 lượt làm nóng và 300 lượt đo mỗi kịch bản ở mức đồng thời 5. `for-me` đạt p95 **504,154 ms** và vượt mục tiêu **500 ms**. `similar` đạt **439,704 ms**. p95 bid tăng từ **66,059 ms** lên **69,572 ms** khi bật AI, tương đương **5,3%**, trong ngưỡng **10%**. Đây là số đo qua KrakenD của T-P02. Số phiên hiển thị trong bảng diễn tập dùng để xác nhận hành vi và bộ lọc.
 
 ### 6.4. Xác nhận bản bàn giao & gắn tag (`D-P03` — Tuấn)
 
