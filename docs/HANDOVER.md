@@ -145,14 +145,14 @@ Theo sheet `Rủi ro và cắt giảm` trong `Task_Plan_AI.xlsx`, 6 mục tùy c
 
 ## 6. Lộ trình D11–D12 & Khung chờ tổng hợp
 
-| ID | Ngày | Owner | Nhiệm vụ | Đầu ra chính |
-| --- | :---: | --- | --- | --- |
-| `D-F01` | D11 | Thuận | Chốt model card và hạn chế gian lận | `docs/LIMITATIONS.md`; `ai-service/models/` |
-| `D-R01` | D11 | Khoa | Ghi phương pháp và giới hạn gợi ý | `docs/LIMITATIONS.md`; mục 6.1 dưới đây |
-| `D-P02` | D11 | Tuấn | Bàn giao stack và hướng dẫn chạy tổng hợp | `README.md`; `.env.example`; mục 6.2 dưới đây |
-| `D-F02` | D12 | Thuận | Diễn tập duyệt cảnh báo (`bid → case → duyệt/loại`) | Mục 6.3 dưới đây |
-| `D-R02` | D12 | Khoa | Diễn tập hai khối gợi ý & fallback | Mục 6.3 dưới đây |
-| `D-P03` | D12 | Tuấn | Chạy lại bản bàn giao trên stack riêng và gắn tag | Mục 6.4 dưới đây; PR/tag release |
+| ID | Ngày | Owner | Nhiệm vụ | Trạng thái | Đầu ra chính |
+| --- | :---: | --- | --- | :---: | --- |
+| `D-F01` | D11 | Thuận | Chốt model card và hạn chế gian lận | Done (`#110`, `e626f0c`) | [LIMITATIONS.md](LIMITATIONS.md); [ai-service/models/](../ai-service/models/) |
+| `D-R01` | D11 | Khoa | Ghi phương pháp và giới hạn gợi ý | Done (`#108`, `6affa2e`) | [LIMITATIONS.md](LIMITATIONS.md); mục 6.1 dưới đây |
+| `D-P02` | D11 | Tuấn | Bàn giao stack và hướng dẫn chạy tổng hợp | Done *(PR `D-P02`)* | [README.md](../README.md); [.env.example](../.env.example); mục 6.2 dưới đây |
+| `D-F02` | D12 | Thuận | Diễn tập duyệt cảnh báo (`bid → case → duyệt/loại`) | Todo | Mục 6.3 dưới đây |
+| `D-R02` | D12 | Khoa | Diễn tập hai khối gợi ý & fallback | Todo | Mục 6.3 dưới đây |
+| `D-P03` | D12 | Tuấn | Chạy lại bản bàn giao trên stack riêng và gắn tag | Todo | Mục 6.4 dưới đây; PR/tag release |
 
 ### 6.1. Phương pháp & giới hạn đề xuất (`D-R01` — Khoa)
 
@@ -213,9 +213,104 @@ python -m pytest -q -m "not integration" tests/test_recommendation_simulator.py 
 
 Đối chiếu `data_sha256`, trọng số, số truy vấn và các số đo với CSV offline. CSV đã công bố ghi commit `f5f9658`; lượt tái lập ghi commit đang checkout. Với kiểm thử qua gateway, dùng stack Compose và `ai_db` riêng theo [runbook](demo-runbook.md). Hai ca AI từng fail khi dùng chung dữ liệu đã chạy qua trên PostgreSQL mới, nên dùng database kiểm thử riêng cho các ca kiểm tra số bản ghi cố định. Đọc [bằng chứng fallback T-R03](../results/recommendation_fallback_runs.csv), [độ trễ T-P02](../results/latency.csv) và [báo cáo nền tảng T-P03](../results/platform_verification_report.md).
 
-### 6.2. Hướng dẫn chạy & bàn giao stack tổng hợp (`D-P02` — Tuấn)
+### 6.2. Bàn giao stack, hướng dẫn chạy & tổng hợp phần Thuận và Khoa (`D-P02` — Tuấn)
 
-- _Chờ `D-P02` hoàn thiện hướng dẫn khớp bản khóa, biến mẫu `.env.example`, lệnh Compose và tổng hợp phần Thuận/Khoa._
+Mục này hợp nhất hướng dẫn khởi động stack khớp bản khóa (`main` sau PR `#108`/`#109`/`#110`), biến mẫu `.env.example`, danh mục route/event AI, script demo `P08`, và phần bàn giao của **Thuận** (`D-F01`) cùng **Khoa** (`D-R01`).
+
+#### 6.2.1. Tổng hợp phần Gian lận (`D-F01` — Thuận)
+
+Chi tiết đầy đủ nằm tại [LIMITATIONS.md](LIMITATIONS.md) và [ai-service/models/README.md](../ai-service/models/README.md). Các điểm chốt bàn giao:
+
+- **Dữ liệu & split:** UCI Shill Bidding Dataset (`6,321` dòng, `807` phiên, `1,054` bidder, `675` lớp dương = `10.6787%`), dùng 5-fold `GroupKFold` theo `Auction_ID` (`seed=42`), loại bỏ 3 cột ID và nhãn khỏi `X`. Simulator `F14` tách riêng cho `E5` (`5` seed `42..46`, `historyDays=14`, `evalDays=7`).
+- **Kết quả chính đã xác minh:**
+  - `E1` (LR, UCI): OOF PR-AUC `0.947755`, F1 `0.913547`, threshold `0.5` ([fraud_e1.csv](../results/fraud_e1.csv)).
+  - `E2` (RF, UCI): OOF PR-AUC `0.996924`, F1 `0.986567`, threshold artifact `0.58` / T-F03 validation `0.548` ([fraud_e2.csv](../results/fraud_e2.csv), [model card RF](../ai-service/models/rf-3e24ffb-f23a8d4e33c2.model_card.md)).
+  - `E3` (LightGBM, UCI): OOF PR-AUC `0.995555`, F1 `0.990335`, threshold artifact `0.964126` / T-F03 validation `0.908021` ([fraud_e3.csv](../results/fraud_e3.csv), [model card LGBM](../ai-service/models/lgbm-3e24ffb-fa619d1d6b9f.model_card.md)).
+  - `E4` (`T-F03`): SHAP `RF`/`LGBM` khớp dự đoán mô hình fold, tối đa 3 lý do ([fraud_e4.csv](../results/tf03/fraud_e4.csv), [fraud_e4_shap.csv](../results/tf03/fraud_e4_shap.csv)).
+  - `E5` (Simulator, `rules-v1` sau sửa `T-F04-E5-001`): aggregate recall `0.75`, FPR `0.059322`, precision/F1 `0.75`, PR-AUC `0.672945`; bắt `solo_shill` & `colluding_pair` (`recall=1.0`), bỏ sót `adaptive_shill` (`recall=0.0`) và báo nhầm `suspicious_legit` (`FPR=1.0`) ([fraud_e5.csv](../results/fraud_e5.csv), [fraud_e5_summary.md](../results/fraud_e5_summary.md)).
+- **Trạng thái runtime & an toàn:** Cả hai artifact `.joblib` (`rf-3e24ffb-f23a8d4e33c2` SHA-256 `5A8A0C18...57AE37`, `lgbm-3e24ffb-fa619d1d6b9f` SHA-256 `F36238E8...465D`) đều **`runtime_compatible=false`** do khác đơn vị/tính khả dụng ở 5/9 đặc trưng (`successive_outbidding=null`). Do đó `ai-service` **fail-closed sang `rules-v1`** (threshold `2/3`, mỗi trọng số `1/3`), tạo `FraudCase` sau `auction.ended`, chỉ hỗ trợ ADMIN duyệt và **không tự khóa tài khoản**.
+- **Điều kiện mở model mode:** Cần artifact mới kèm metadata/card có `runtime_compatible=true`, khớp thứ tự 9 đặc trưng runtime, kiểm tra reload sạch từ đường dẫn tin cậy và chạy lại `E5` ở chế độ model (xem [Bug_Log.md](../results/Bug_Log.md)).
+
+#### 6.2.2. Tổng hợp phần Gợi ý (`D-R01` — Khoa)
+
+Đối chiếu với mục `6.1` và [LIMITATIONS.md](LIMITATIONS.md):
+
+- **Đánh giá offline (seed `42`, tập test UTC `24–28/01/2026`, `99/300` truy vấn có phiên liên quan hợp lệ):**
+  - `popularity`: NDCG@5 `0.2879`, Recall@5 `0.4495`, NDCG@10 `0.4368`, Recall@10 `0.9141`.
+  - `content_only`: NDCG@5 `0.5867`, Recall@5 `0.8990`, NDCG@10 `0.6208`, Recall@10 `1.0000`.
+  - `hybrid` (trọng số chọn trên validation: content `0.10`, urgency `0.90`): NDCG@5 `0.5867`, Recall@5 `0.8990`, NDCG@10 `0.6208`, Recall@10 `1.0000` (ngang `content_only` trên lượt chạy này).
+  - `cold-start` (`4/6` truy vấn có nhãn): NDCG@10 `0.3546`, Recall@10 `1.0000` (mẫu nhỏ, cả 3 phương pháp đều dùng `popularity`).
+- **Fallback biên độ tin cậy (`T-R03`):** Đã kiểm chứng `similar` chuyển sang `fallback` ở `0.149` và giữ `content` ở `0.15` kể cả khi truy vấn lịch sử bid lỗi timeout/503 ([recommendation_fallback_runs.csv](../results/recommendation_fallback_runs.csv)).
+- **Độ trễ thực đo qua KrakenD ([latency.csv](../results/latency.csv), sau tối ưu `66c0295`):** `1,200/1,200` request thành công (`error_rate=0.0`); `recommendations_similar` đạt (`p95=439.704 ms ≤ 500 ms`), `bid_with_ai_enabled` đạt (`69.572 ms` vs `66.059 ms`, `+5.3% ≤ 10%`), riêng `recommendations_for_me` ở `504.154 ms` (vượt nhẹ `4.154 ms` so với mục tiêu D01).
+
+#### 6.2.3. Hướng dẫn chạy stack & danh mục route AI khớp bản khóa
+
+1. **Chế độ dev đầy đủ (6 service NestJS + `ai-service` + KrakenD + Postgres/Redis/RabbitMQ):**
+   ```bash
+   npm ci
+   npm run setup:dev
+   npm run db:generate -- all
+   docker compose up -d --build
+   npm run db:seed
+   npm run platform:check
+   curl -fsS http://localhost:8080/api/ai/health
+   curl -fsS http://localhost:8000/readyz
+   ```
+2. **Chế độ đóng gói runtime-only (không watcher, không source mount, không cổng DB/Redis, không adapter demo):**
+   ```bash
+   docker compose -f docker-compose.yml up -d --build
+   ```
+3. **Stack tích hợp cô lập (kiểm thử E2E/smoke/benchmark, tuyệt đối không đụng `.env` hoặc volume dev):**
+   - Xem đầy đủ hướng dẫn tại mục 6 của [demo-runbook.md](demo-runbook.md) (`PLATFORM_ENV_FILE=.local/.env.ai-integration`, project `auction-ai-verify`, cổng cô lập `15432/16379/15673/18080/18000`, tắt demo `PLATFORM_DEMO_ENABLED=false` và `AI_CONSUMER_ALLOW_DEMO=false`).
+   - Dừng stack bằng `docker compose ... down` (**không dùng `-v`** hay `prisma migrate reset`).
+4. **Mẫu môi trường [.env.example](../.env.example):** Không chứa khóa/mật khẩu thật; các biến override luật gian lận (`AI_FRAUD_RULE_*`, `AI_FRAUD_MODEL_THRESHOLD_OVERRIDE`) được comment sẵn để mặc định dùng chính xác `2/3` và `1/3` (tránh lỗi làm tròn `T-F04-E5-001` và lỗi parse `float` từ chuỗi rỗng).
+5. **Danh mục route & event AI đã khóa (`contracts/openapi/ai.json`, `auth.json`, `notification.json`, `contracts/events/fraud.flagged.v1.json`):**
+
+| Giao thức / Đường dẫn | Quyền | Ghi chú |
+| --- | --- | --- |
+| `GET /api/ai/health` | Public | Readiness AI qua KrakenD |
+| `POST /api/events` | `USER` | Nhận `view`/`watch` kèm `Idempotency-Key` (`202`, `409`) |
+| `GET /api/recommendations/for-me?limit=10` | `USER` | Trả `hybrid \| cold_start \| fallback` |
+| `GET /api/auctions/{id}/similar?limit=10` | `USER` | Trả `content \| fallback`; `404`/`503` theo nguồn |
+| `GET /api/admin/fraud/cases` | `ADMIN` | Lọc `status`, phân trang `page`/`pageSize` |
+| `GET /api/admin/fraud/cases/stats` | `ADMIN` | Đếm `pending`/`confirmed`/`dismissed` |
+| `GET /api/admin/fraud/cases/{id}` | `ADMIN` | Chi tiết điểm, đặc trưng, lý do & trạng thái duyệt |
+| `PATCH /api/admin/fraud/cases/{id}` | `ADMIN` | Duyệt `CONFIRMED`/`DISMISSED` kèm ghi chú 1–500 ký tự |
+| `GET /internal/auth/notification/admin-recipients` | Internal (`INTERNAL_NOTIFICATION_KEY`) | Chỉ trả `{ userIds }` của `ADMIN` đang hoạt động (không qua KrakenD) |
+| Event `fraud.flagged` (`v1`, `ai_exchange`) | Broker | `queue.notification.events` tiêu thụ và ghi `FRAUD_ALERT` (`metadata: { caseId }`) |
+
+#### 6.2.4. Script & kịch bản chạy Demo (`P08`)
+
+- **Khởi chạy trang demo tĩnh:**
+  ```bash
+  # Cách 1 (không cần Python venv trên host)
+  python3 -m http.server 3000 --directory ai-service/demo
+
+  # Cách 2 (qua module Python trong ai-service)
+  cd ai-service && python3 -m app.demo --port 3000
+  ```
+- **Truy cập:** `http://localhost:3000` (mật khẩu tài khoản seed xem `SEED_PASSWORD` trong `.env`: `admin@auction.test`, `seller@auction.test`, `bidder@auction.test`, `bidder2@auction.test`).
+- **4 luồng trình diễn chuẩn (tham khảo thêm [ai-service/demo/README.md](../ai-service/demo/README.md)):**
+  1. **USER — Gợi ý & ghi nhận tương tác:** Đăng nhập `bidder@auction.test`, mở *Dành cho bạn* / *Phiên tương tự*, gửi `view`/`watch` và thử gửi trùng/đổi body cùng `Idempotency-Key` (`202` / `409`).
+  2. **USER — Chịu lỗi & fallback 800 ms:** Bật checkbox *Giả lập AI lỗi* (hoặc dừng `ai-service`), xác nhận client vẫn lấy ứng viên hợp lệ từ Auction/Product REST và đặt bid vẫn trả `201`.
+  3. **ADMIN — Cảnh báo `FRAUD_ALERT` & duyệt case:** Đăng nhập `admin@auction.test`, xem bảng thống kê, panel thông báo `FRAUD_ALERT`, mở chi tiết case và duyệt `CONFIRMED`/`DISMISSED` (xác nhận không tự khóa tài khoản).
+  4. **Lệnh kiểm thử tái lập nhanh:**
+     ```bash
+     npm run contracts:check && node scripts/platform/boundaries.mjs && npm run typecheck && npm run build:all && npm run lint && npm test
+     node --test ai-service/demo/tests/fallback.test.js
+     ```
+
+#### 6.2.5. Chỉ mục CSV, model artifacts & báo cáo đã khóa
+
+| Nhóm | File / Đường dẫn | Nội dung |
+| --- | --- | --- |
+| Xác nhận nền tảng | [platform_verification_report.md](../results/platform_verification_report.md) | Báo cáo `T-P03` (6 service, smoke `12/12`, E2E `11/11`, `migration-check`, AI checks) |
+| Hiệu năng p95 | [latency.csv](../results/latency.csv) | 4 kịch bản `seed=42`, `30` warmup + `300` measured @ concurrency `5` |
+| Gian lận `E1–E4` (UCI) | [uci_eda.csv](../results/uci_eda.csv), [fraud_e1.csv](../results/fraud_e1.csv), [fraud_e2.csv](../results/fraud_e2.csv), [fraud_e3.csv](../results/fraud_e3.csv), [results/tf03/](../results/tf03/) | EDA, baseline LR, RF, LightGBM, so sánh cùng fold & SHAP |
+| Gian lận `E5` (Simulator) | [fraud_e5.csv](../results/fraud_e5.csv), [fraud_e5_before_fix.csv](../results/fraud_e5_before_fix.csv), [fraud_e5_summary.md](../results/fraud_e5_summary.md), [Bug_Log.md](../results/Bug_Log.md) | 4 kịch bản simulator trước/sau sửa `T-F04-E5-001` và giới hạn mở |
+| Model artifacts offline | [ai-service/models/README.md](../ai-service/models/README.md), [RF card](../ai-service/models/rf-3e24ffb-f23a8d4e33c2.model_card.md), [LGBM card](../ai-service/models/lgbm-3e24ffb-fa619d1d6b9f.model_card.md) | Artifact `.joblib`, SHA-256, metadata và quy tắc `runtime_compatible` |
+| Gợi ý offline & fallback | [recommendation_metrics.csv](../results/recommendation_metrics.csv), [recommendation_fallback_runs.csv](../results/recommendation_fallback_runs.csv) | Benchmark `seed=42` (`popularity`/`content_only`/`hybrid`) và biên fallback `T-R03` |
+| Tài liệu bàn giao & thay đổi | [LIMITATIONS.md](LIMITATIONS.md), [CHANGELOG_AI.md](CHANGELOG_AI.md), [demo-runbook.md](demo-runbook.md), [D01_CONTRACT_DECISIONS.md](D01_CONTRACT_DECISIONS.md) | Hạn chế tổng hợp, lịch sử thay đổi, hướng dẫn demo và hợp đồng gốc |
 
 ### 6.3. Kịch bản diễn tập Demo D12 (`D-F02` — Thuận & `D-R02` — Khoa)
 
