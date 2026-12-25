@@ -150,7 +150,7 @@ Theo sheet `Rủi ro và cắt giảm` trong `Task_Plan_AI.xlsx`, 6 mục tùy c
 | `D-F01` | D11 | Thuận | Chốt model card và hạn chế gian lận | Done (`#110`, `e626f0c`) | [LIMITATIONS.md](LIMITATIONS.md); [ai-service/models/](../ai-service/models/) |
 | `D-R01` | D11 | Khoa | Ghi phương pháp và giới hạn gợi ý | Done (`#108`, `6affa2e`) | [LIMITATIONS.md](LIMITATIONS.md); mục 6.1 dưới đây |
 | `D-P02` | D11 | Tuấn | Bàn giao stack và hướng dẫn chạy tổng hợp | Done *(PR `D-P02`)* | [README.md](../README.md); [.env.example](../.env.example); mục 6.2 dưới đây |
-| `D-F02` | D12 | Thuận | Diễn tập duyệt cảnh báo (`bid → case → duyệt/loại`) | Todo | Mục 6.3 dưới đây |
+| `D-F02` | D12 | Thuận | Diễn tập duyệt cảnh báo (`bid → case → duyệt/loại`) | Done | Mục 6.3 dưới đây |
 | `D-R02` | D12 | Khoa | Diễn tập hai khối gợi ý & fallback | Todo | Mục 6.3 dưới đây |
 | `D-P03` | D12 | Tuấn | Chạy lại bản bàn giao trên stack riêng và gắn tag | Todo | Mục 6.4 dưới đây; PR/tag release |
 
@@ -314,7 +314,39 @@ Chi tiết đầy đủ nằm tại [LIMITATIONS.md](LIMITATIONS.md) và [ai-ser
 
 ### 6.3. Kịch bản diễn tập Demo D12 (`D-F02` — Thuận & `D-R02` — Khoa)
 
-- _Chờ `D-F02` bổ sung luồng diễn tập `bid → case → duyệt/loại` và điều kiện mở model runtime._
+#### D-F02 — Diễn tập `bid → case → FRAUD_ALERT → Admin duyệt`
+
+**Chuẩn bị và phạm vi.** Lượt diễn tập ngày 25/12/2026 chạy trên Compose project riêng `auction-ai-verify`, env `.local/.env.ai-integration`, commit `93bcb565939583a2a1d90ce9e271466029036c5d`, gateway `http://127.0.0.1:18080`, AI `http://127.0.0.1:18000`. Stack tắt demo (`PLATFORM_DEMO_ENABLED=false`, `AI_CONSUMER_ALLOW_DEMO=false`) và không dùng model artifact; `AI_FRAUD_MODEL_PATH`/`AI_FRAUD_MODEL_CARD_PATH` để trống. Kết quả case ghi `modelVersion=rules-v1`.
+
+`docker compose ... up -d --build` hoàn tất; tất cả migration one-shot thoát mã `0`; `ai-service`, Auth, Product, Auction, Order, Payment, Notification và KrakenD ở trạng thái healthy/ready. `check-stack` xác nhận gateway 7 service ở trạng thái `ready`, `ai_readyz` có `database=ready`, `broker=ready`, `relay=ready`, `bootstrap=ready`, và `demoProbeDisabled=true`.
+
+**Thao tác và kết quả thực tế.** Chạy test opt-in:
+
+```powershell
+$env:AI_INTEGRATION_STACK_READY='true'
+$env:PLATFORM_TEST_PROJECT='auction-ai-verify'
+$env:PLATFORM_ENV_FILE='../.local/.env.ai-integration'
+Push-Location ai-service
+py -3.13 -m pytest -m integration `
+  tests/test_tp02_e2e_integration.py::test_e2e_bid_to_fraud_alert_and_admin_review -vv
+```
+
+Test chạy thật trên stack cô lập và đạt `PASSED` sau **54,47 giây**. Luồng tạo một bidder mới, 5 phiên lịch sử ngắn để đạt đủ hỗ trợ `bidder_tendency`, rồi tạo phiên mục tiêu và đặt 7 bid xen kẽ giữa bidder đáng ngờ và `bidder2@auction.test`. Sau khi phiên mục tiêu kết thúc, test xác nhận case và notification qua REST/RabbitMQ, duyệt case bằng Admin, gọi duyệt lại và thử quyết định xung đột.
+
+| Bước | Mục tiêu / thao tác | Kết quả thực tế quan sát |
+| --- | --- | --- |
+| 1. Tạo dữ liệu nền | Tạo category, product `READY`, 5 phiên lịch sử và phiên mục tiêu ngắn; bidder đáng ngờ đặt bid trong 5 phiên lịch sử. | 5 phiên lịch sử chuyển `ENDED`; phiên mục tiêu chuyển `ACTIVE` rồi `ENDED`. |
+| 2. Đặt bid đáng ngờ | Phiên mục tiêu nhận 7 bid: 4 bid của bidder đáng ngờ, 3 bid của `bidder2@auction.test`; các bid dùng `Idempotency-Key` riêng. | Tất cả 7 request trả `201`; tổng tỷ lệ bid của bidder đáng ngờ là `4/7`. |
+| 3. Tạo case | Chờ `auction.ended`, AI chấm hậu phiên bằng `rules-v1`, rồi đọc danh sách case của Admin. | Tạo case `PENDING` cho `auctionId=8562f556-081f-47c9-a62f-a41d7680a911`, `bidderId=6fc710b4-857e-4a7d-a21d-030a3bedac8b`, `caseId=2ec5e156-0295-422d-af29-ac38bd7443cf`. |
+| 4. Xem case | Admin gọi detail và stats. | Detail trả `stage=post_auction`, `score=0.666667`, `modelVersion=rules-v1`, `reasons=["high_seller_concentration","high_bidding_ratio"]`; `reviewedBy`, `reviewedAt`, `note` ban đầu là `null`. |
+| 5. Admin nhận cảnh báo | Admin gọi `GET /api/notifications` và tìm `FRAUD_ALERT` theo `metadata.caseId`. | Notification `040f4fde-09f3-427b-b837-3bb321be91c5` xuất hiện cho Admin seed, metadata chỉ có `{"caseId":"2ec5e156-0295-422d-af29-ac38bd7443cf"}`. |
+| 6. Duyệt case | Admin `PATCH` case sang `CONFIRMED` với ghi chú `T-P02 E2E verified shill bidding`. | Trả `200`, `status=CONFIRMED`, `reviewedBy=10000000-0000-4000-8000-000000000001`, `reviewedAt=2026-12-25T13:36:43.288709Z`, note đúng như đã gửi. |
+| 7. Kiểm tra stats | So stats trước/sau duyệt. | Sau duyệt: `pending=0`, `confirmed=1`, `dismissed=0`; test xác nhận pending giảm 1 và confirmed tăng 1. |
+| 8. Duyệt lặp / xung đột | Gửi lại chính payload duyệt, rồi đổi sang `DISMISSED` với ghi chú khác. | Duyệt lặp trả `200` và giữ bản ghi cũ; quyết định xung đột trả `409`. |
+
+Các ID trên là UUID thực rút gọn từ lượt chạy; không lưu mật khẩu, token hoặc khóa trong tài liệu. Test đã xác nhận luồng `bid → case → FRAUD_ALERT → Admin review` bằng bộ luật hiện tại. Không chạy thử `DISMISSED` trong lượt này; bước duyệt lặp và xung đột đã xác nhận quy tắc `CONFIRMED`/`409`, còn hành vi `DISMISSED` vẫn thuộc kịch bản riêng nếu cần diễn tập loại case.
+
+**Kết luận demo.** Cảnh báo chỉ để Admin xem xét; lượt chạy không tự khóa tài khoản. Dùng `rules-v1` cho nên không cần nạp model; `modelVersion=rules-v1` trong case là bằng chứng chế độ đang hoạt động. Nếu cần mở model mode, phải có artifact/card `runtime_compatible=true` rồi chạy lại E5/theo điều kiện ở mục [Điều kiện mở mục Blocked](LIMITATIONS.md#điều-kiện-mở-mục-blocked).
 
 #### D-R02 — Diễn tập hai khối gợi ý
 
