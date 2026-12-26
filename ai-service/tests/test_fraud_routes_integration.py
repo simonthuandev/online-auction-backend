@@ -92,6 +92,7 @@ def test_postgres_review_concurrency_pagination_stats_and_side_effects() -> None
         reviewer_b = uuid4()
 
         try:
+            baseline_stats = await repository.stats()
             async with session_factory() as session, session.begin():
                 session.add_all(
                     [
@@ -167,9 +168,11 @@ def test_postgres_review_concurrency_pagination_stats_and_side_effects() -> None
             assert [case.id for case in second_page] == [ids[0]]
 
             assert await repository.stats() == {
-                "pending": 3,
-                "confirmed": int(updated.detail.case.status == "CONFIRMED"),
-                "dismissed": int(updated.detail.case.status == "DISMISSED"),
+                "pending": baseline_stats["pending"] + 3,
+                "confirmed": baseline_stats["confirmed"]
+                + int(updated.detail.case.status == "CONFIRMED"),
+                "dismissed": baseline_stats["dismissed"]
+                + int(updated.detail.case.status == "DISMISSED"),
             }
 
             async with session_factory() as session:
