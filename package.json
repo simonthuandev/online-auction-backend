@@ -31,6 +31,7 @@
     "db:migrate:deploy": "node scripts/platform/db.mjs deploy",
     "db:validate": "node scripts/platform/db.mjs validate",
     "db:seed": "node scripts/platform/seed.mjs",
+    "db:seed:demo": "node scripts/platform/seed-demo.mjs",
     "platform:check": "node scripts/platform/smoke.mjs --health",
     "platform:smoke": "node scripts/platform/smoke.mjs",
     "platform:e2e": "node scripts/platform/e2e.mjs",
