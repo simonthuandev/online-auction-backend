@@ -218,6 +218,32 @@
             "type": "number",
             "exclusiveMinimum": 0,
             "description": "Auction duration in minutes (endTime = startTime + durationMinutes)."
+          },
+          "requireDeposit": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, computes 4-tier VND deposit (5%/10%/15%/20%) from startingPrice."
+          },
+          "softCloseWindowSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600,
+            "default": 0,
+            "description": "Final window in seconds before endTime that triggers anti-sniping extension (0 disables)."
+          },
+          "softCloseExtendSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600,
+            "default": 0,
+            "description": "Seconds added from bid time when anti-sniping triggers."
+          },
+          "maxExtensions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 10,
+            "description": "Maximum number of soft-close extensions allowed per auction."
           }
         }
       }

@@ -28,6 +28,10 @@ model Auction {
   bidIncrement Decimal @db.Decimal(18,2)
   depositRateBps Int @default(0)
   depositAmount Decimal @default(0) @db.Decimal(18,2)
+  softCloseWindowSeconds Int @default(0)
+  softCloseExtendSeconds Int @default(0)
+  extensionCount Int @default(0)
+  maxExtensions Int @default(10)
   currency String @default("VND")
   startTime DateTime
   endTime DateTime

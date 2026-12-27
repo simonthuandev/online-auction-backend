@@ -86,8 +86,15 @@ function printSummary(seedData, scheduledAuctions, baseUtcDate, modeLabel) {
   if (scheduledAuctions.length > 0) {
     console.log('\nScheduled Auctions:');
     for (const a of scheduledAuctions) {
+      const depLabel = a.requireDeposit
+        ? `${a.depositRateBps / 100}% (${formatVnd(a.depositAmount)})`
+        : 'none';
+      const scLabel =
+        a.softCloseWindowSeconds > 0
+          ? `${a.softCloseWindowSeconds}s/+${a.softCloseExtendSeconds}s (max ${a.maxExtensions})`
+          : 'off';
       console.log(
-        `  - [${a.key}] +${a.startOffsetMinutes}m (${a.durationMinutes}m) | start=${a.startTime.toISOString()} | end=${a.endTime.toISOString()} | startPrice=${formatVnd(a.startingPrice)} (+${formatVnd(a.bidIncrement)}) | seller=${a.sellerKey} | img=${a.productThumbnail ? 'yes' : 'empty'}`,
+        `  - [${a.key}] +${a.startOffsetMinutes}m (${a.durationMinutes}m) | start=${a.startTime.toISOString()} | end=${a.endTime.toISOString()} | startPrice=${formatVnd(a.startingPrice)} (+${formatVnd(a.bidIncrement)}) | deposit=${depLabel} | softClose=${scLabel} | seller=${a.sellerKey} | img=${a.productThumbnail ? 'yes' : 'empty'}`,
       );
     }
   }
@@ -400,6 +407,12 @@ async function main() {
         sellerId: auc.sellerId,
         startingPrice: auc.startingPrice,
         bidIncrement: auc.bidIncrement,
+        requireDeposit: auc.requireDeposit,
+        depositRateBps: auc.depositRateBps,
+        depositAmount: auc.depositAmount,
+        softCloseWindowSeconds: auc.softCloseWindowSeconds,
+        softCloseExtendSeconds: auc.softCloseExtendSeconds,
+        maxExtensions: auc.maxExtensions,
         startTime: auc.startTime.toISOString(),
         endTime: auc.endTime.toISOString(),
       };
@@ -431,6 +444,11 @@ async function main() {
             startingPrice: new AuctionPrisma.Decimal(auc.startingPrice),
             currentPrice: new AuctionPrisma.Decimal(auc.startingPrice),
             bidIncrement: new AuctionPrisma.Decimal(auc.bidIncrement),
+            depositRateBps: auc.depositRateBps,
+            depositAmount: new AuctionPrisma.Decimal(auc.depositAmount),
+            softCloseWindowSeconds: auc.softCloseWindowSeconds,
+            softCloseExtendSeconds: auc.softCloseExtendSeconds,
+            maxExtensions: auc.maxExtensions,
             currency: 'VND',
             startTime: auc.startTime,
             endTime: auc.endTime,
@@ -453,6 +471,11 @@ async function main() {
             startingPrice: new AuctionPrisma.Decimal(auc.startingPrice),
             currentPrice: new AuctionPrisma.Decimal(auc.startingPrice),
             bidIncrement: new AuctionPrisma.Decimal(auc.bidIncrement),
+            depositRateBps: auc.depositRateBps,
+            depositAmount: new AuctionPrisma.Decimal(auc.depositAmount),
+            softCloseWindowSeconds: auc.softCloseWindowSeconds,
+            softCloseExtendSeconds: auc.softCloseExtendSeconds,
+            maxExtensions: auc.maxExtensions,
             ...(opts.reschedule
               ? {
                   startTime: auc.startTime,

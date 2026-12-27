@@ -24,6 +24,7 @@ import {
   formatDate,
 } from '../query/auction-query.service.js';
 import { validateBidRules } from './auction-bid.domain.js';
+import { computeSoftCloseExtension } from './soft-close.domain.js';
 
 export interface PlaceBidInput {
   amount: string;
@@ -43,6 +44,10 @@ interface LockedAuctionRow {
   currentPrice: string;
   bidIncrement: string;
   depositAmount?: string;
+  softCloseWindowSeconds?: number;
+  softCloseExtendSeconds?: number;
+  extensionCount?: number;
+  maxExtensions?: number;
   currency: string;
   startTime: Date | string;
   endTime: Date | string;
@@ -181,6 +186,10 @@ export class AuctionBidService {
              "currentPrice"::text,
              "bidIncrement"::text,
              "depositAmount"::text,
+             "softCloseWindowSeconds",
+             "softCloseExtendSeconds",
+             "extensionCount",
+             "maxExtensions",
              currency,
              "startTime",
              "endTime",
@@ -264,22 +273,49 @@ export class AuctionBidService {
         );
 
         const newVersion = auction.version + 1;
+        const softClose = computeSoftCloseExtension({
+          now: auction.dbNow,
+          endTime: auction.endTime,
+          softCloseWindowSeconds: auction.softCloseWindowSeconds,
+          softCloseExtendSeconds: auction.softCloseExtendSeconds,
+          extensionCount: auction.extensionCount,
+          maxExtensions: auction.maxExtensions,
+        });
 
-        // Cập nhật currentPrice, leadingBidderId, version+1
-        await tx.execute(
-          `UPDATE "Auction"
-           SET "currentPrice" = $1::numeric,
-               "leadingBidderId" = $2,
-               version = $3,
-               "updatedAt" = timezone('UTC', now())
-           WHERE id = $4`,
-          body.amount,
-          bidderId,
-          newVersion,
-          auctionId,
-        );
+        // Cập nhật currentPrice, leadingBidderId, version+1 (và gia hạn endTime nếu soft-close kích hoạt)
+        if (softClose.extended) {
+          await tx.execute(
+            `UPDATE "Auction"
+             SET "currentPrice" = $1::numeric,
+                 "leadingBidderId" = $2,
+                 version = $3,
+                 "endTime" = $4::timestamp,
+                 "extensionCount" = $5,
+                 "updatedAt" = timezone('UTC', now())
+             WHERE id = $6`,
+            body.amount,
+            bidderId,
+            newVersion,
+            softClose.nextEndTime.toISOString(),
+            softClose.nextExtensionCount,
+            auctionId,
+          );
+        } else {
+          await tx.execute(
+            `UPDATE "Auction"
+             SET "currentPrice" = $1::numeric,
+                 "leadingBidderId" = $2,
+                 version = $3,
+                 "updatedAt" = timezone('UTC', now())
+             WHERE id = $4`,
+            body.amount,
+            bidderId,
+            newVersion,
+            auctionId,
+          );
+        }
 
-        // Enqueue event 'bid.placed'
+        // Enqueue event 'bid.placed' (giữ nguyên payload chuẩn để không ảnh hưởng ai-service)
         const nowIso = new Date().toISOString();
         const event: BidPlacedEvent = {
           eventId: randomUUID(),
@@ -309,6 +345,9 @@ export class AuctionBidService {
           payload: {
             ...event.payload,
             version: newVersion,
+            endTime: softClose.nextEndTime.toISOString(),
+            extended: softClose.extended,
+            extensionCount: softClose.nextExtensionCount,
           },
         };
 

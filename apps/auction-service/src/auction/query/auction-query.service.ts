@@ -37,6 +37,10 @@ export interface AuctionDto {
   bidIncrement: string;
   depositRateBps?: number;
   depositAmount?: string;
+  softCloseWindowSeconds?: number;
+  softCloseExtendSeconds?: number;
+  extensionCount?: number;
+  maxExtensions?: number;
   currency: 'VND';
   startTime: string;
   endTime: string;
@@ -133,6 +137,18 @@ export function mapAuction(auction: Auction): AuctionDto {
       : {}),
     ...(auction.depositAmount != null
       ? { depositAmount: formatDecimal(auction.depositAmount) }
+      : {}),
+    ...(typeof auction.softCloseWindowSeconds === 'number'
+      ? { softCloseWindowSeconds: auction.softCloseWindowSeconds }
+      : {}),
+    ...(typeof auction.softCloseExtendSeconds === 'number'
+      ? { softCloseExtendSeconds: auction.softCloseExtendSeconds }
+      : {}),
+    ...(typeof auction.extensionCount === 'number'
+      ? { extensionCount: auction.extensionCount }
+      : {}),
+    ...(typeof auction.maxExtensions === 'number'
+      ? { maxExtensions: auction.maxExtensions }
       : {}),
     currency: 'VND',
     startTime: formatDate(auction.startTime),
