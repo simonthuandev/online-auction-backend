@@ -241,12 +241,12 @@ export async function requestJson(
 export function createGatewayClient({
   baseUrl = 'http://localhost:8080',
   fetchImpl = globalThis.fetch,
-  aiTimeoutMs = 800,
+  aiTimeoutMs = 3000,
   onLog = null,
 } = {}) {
   const boundedAiTimeout = (value) => Number.isFinite(value) && value > 0
-    ? Math.min(value, 800)
-    : 800;
+    ? Math.min(value, 3000)
+    : 3000;
   aiTimeoutMs = boundedAiTimeout(aiTimeoutMs);
   const normalizedBase = String(baseUrl).replace(/\/+$/, '');
 

@@ -210,7 +210,7 @@ function updatePrincipalUi() {
   el.principalRole.textContent = state.principal.role;
   el.principalRole.className =
     state.principal.role === 'ADMIN' ? 'badge badge-warn' : 'badge badge-ok';
-  el.principalSub.textContent = `${state.principal.email} · sub=${state.principal.sub}`;
+  el.principalSub.textContent = `${state.principal.email} · sub=${state.principal.sub || state.principal.id}`;
   el.logoutBtn.hidden = false;
 }
 
@@ -403,7 +403,7 @@ async function handleLoadForMe() {
   try {
     const result = await loadForMeRecommendations(client, {
       token: state.token,
-      currentUserId: state.principal.sub,
+      currentUserId: state.principal.sub || state.principal.id,
       limit,
       preferredCategoryId: getPreferredCategoryId(),
       timeoutMs,
@@ -450,7 +450,7 @@ async function handleLoadSimilar() {
   try {
     const result = await loadSimilarRecommendations(client, {
       token: state.token,
-      currentUserId: state.principal.sub,
+      currentUserId: state.principal.sub || state.principal.id,
       sourceAuctionId,
       limit,
       timeoutMs,
