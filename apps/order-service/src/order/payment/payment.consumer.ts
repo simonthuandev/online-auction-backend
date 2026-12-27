@@ -126,10 +126,11 @@ export class PaymentConsumer {
             if (Number.isNaN(parsedPaidAt.getTime())) {
                 throw new PermanentMessageError('INVALID_PAYMENT_PAYLOAD: invalid paidAt');
             }
-            // Cập nhật Order sang PAID
+            // Cập nhật Order sang PAID và lưu paymentMethod
             await tx.execute(
-                'UPDATE "Order" SET status = \'PAID\'::"OrderStatus", "paymentId" = $1, "paidAt" = $2::timestamp, "updatedAt" = timezone(\'UTC\', now()) WHERE id = $3',
+                'UPDATE "Order" SET status = \'PAID\'::"OrderStatus", "paymentId" = $1, "paymentMethod" = $2, "paidAt" = $3::timestamp, "updatedAt" = timezone(\'UTC\', now()) WHERE id = $4',
                 payload.paymentId,
+                payload.paymentMethod,
                 parsedPaidAt.toISOString(),
                 order.id,
             );

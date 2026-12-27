@@ -120,4 +120,61 @@ describe('OrderQueryService', () => {
             ).rejects.toBeInstanceOf(NotFoundException);
         });
     });
+
+    describe('listAdminOrders', () => {
+        it('filters by status, paymentMethod, and search term with additive v0.3 fields', async () => {
+            const enrichedOrder = {
+                ...mockOrder,
+                status: OrderStatus.PAID,
+                paymentMethod: 'VNPAY',
+                depositAmount: new Decimal(2500000),
+                payableAmount: new Decimal(22500000),
+                paidAt: mockOrder.createdAt,
+                deliveredAt: null,
+                completedAt: null,
+                deliveryNote: null,
+                cancelledAt: null,
+                cancellationReason: null,
+            };
+            mockPrisma.order.findMany.mockResolvedValueOnce([enrichedOrder]);
+            mockPrisma.order.count.mockResolvedValueOnce(1);
+
+            const result = await service.listAdminOrders({
+                page: '1',
+                pageSize: '10',
+                status: 'PAID',
+                paymentMethod: 'VNPAY',
+                search: 'iPhone',
+            });
+
+            expect(mockPrisma.order.findMany).toHaveBeenCalledWith({
+                where: {
+                    status: 'PAID',
+                    paymentMethod: 'VNPAY',
+                    OR: [
+                        { productTitle: { contains: 'iPhone', mode: 'insensitive' } },
+                        { id: { contains: 'iPhone', mode: 'insensitive' } },
+                    ],
+                },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+                skip: 0,
+                take: 10,
+            });
+
+            expect(result.items[0]).toMatchObject({
+                totalAmount: '25000000',
+                depositAmount: '2500000',
+                payableAmount: '22500000',
+                paymentMethod: 'VNPAY',
+                deliveredAt: null,
+                completedAt: null,
+            });
+        });
+
+        it('rejects invalid paymentMethod filter with 400', async () => {
+            await expect(
+                service.listAdminOrders({ paymentMethod: 'CRYPTO' }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        });
+    });
 });

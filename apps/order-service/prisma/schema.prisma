@@ -22,16 +22,46 @@ model Order {
   buyerId String
   sellerId String
   totalAmount Decimal @db.Decimal(18,2)
+  depositAmount Decimal @default(0) @db.Decimal(18,2)
+  payableAmount Decimal? @db.Decimal(18,2)
   currency String @default("VND")
   status OrderStatus @default(PENDING_PAYMENT)
   productTitle String
   productThumbnail String?
   paymentId String? @unique
+  paymentMethod String?
   paidAt DateTime?
+  deliveredAt DateTime?
+  completedAt DateTime?
+  deliveredBy String?
+  deliveryNote String?
+  cancelledAt DateTime?
+  cancelledBy String?
+  cancellationReason String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([buyerId, createdAt])
   @@index([sellerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model OutboxEvent {
+  id String @id
+  aggregateId String
+  aggregateVersion Int
+  exchange String
+  routingKey String
+  envelope Json
+  status String @default("PENDING")
+  attempts Int @default(0)
+  availableAt DateTime @default(now())
+  leaseUntil DateTime?
+  leaseOwner String?
+  lastError String?
+  createdAt DateTime @default(now())
+  sentAt DateTime?
+  @@unique([aggregateId, aggregateVersion])
+  @@index([status, availableAt])
 }
 
 model PlatformProbe {

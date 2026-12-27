@@ -16,6 +16,10 @@ export type PaymentSucceededEvent = Extract<
   IntegrationEvent,
   { eventName: 'payment.succeeded' }
 >;
+export type OrderCompletedEvent = Extract<
+  IntegrationEvent,
+  { eventName: 'order.completed' }
+>;
 export type FraudFlaggedEvent = Extract<
   IntegrationEvent,
   { eventName: 'fraud.flagged' }
@@ -258,7 +262,11 @@ export function buildNotificationsFromPaymentSucceeded(
     );
   }
 
-  if (paymentMethod !== 'COD' && paymentMethod !== 'VNPAY') {
+  if (
+    paymentMethod !== 'COD' &&
+    paymentMethod !== 'VNPAY' &&
+    paymentMethod !== 'CARD'
+  ) {
     throw new PermanentMessageError(
       `INVALID_EVENT_PAYLOAD: Unsupported paymentMethod ${String(paymentMethod)}`,
     );
@@ -267,7 +275,9 @@ export function buildNotificationsFromPaymentSucceeded(
   const message =
     paymentMethod === 'COD'
       ? 'Đơn hàng của bạn đã được xác nhận thanh toán thành công (COD - Tiền mặt khi nhận hàng).'
-      : 'Đơn hàng của bạn đã được thanh toán thành công qua VNPAY.';
+      : paymentMethod === 'CARD'
+        ? 'Đơn hàng của bạn đã được thanh toán thành công bằng thẻ đã lưu.'
+        : 'Đơn hàng của bạn đã được thanh toán thành công qua VNPAY.';
 
   return [
     {
@@ -280,6 +290,83 @@ export function buildNotificationsFromPaymentSucceeded(
         paymentId,
         paymentMethod,
       },
+    },
+  ];
+}
+
+/**
+ * Hàm thuần tạo bản nháp thông báo ORDER_COMPLETED cho cả người mua và người bán.
+ */
+export function buildNotificationsFromOrderCompleted(
+  event: IntegrationEvent,
+): NotificationDraft[] {
+  if (!event || typeof event !== 'object') {
+    throw new PermanentMessageError('INVALID_EVENT: Event is missing');
+  }
+  if (event.eventName !== 'order.completed') {
+    throw new PermanentMessageError(
+      `INVALID_EVENT_NAME: Expected order.completed but got ${event.eventName}`,
+    );
+  }
+
+  const payload = (event as OrderCompletedEvent).payload;
+  if (!payload || typeof payload !== 'object') {
+    throw new PermanentMessageError('INVALID_EVENT_PAYLOAD: Payload is missing');
+  }
+
+  const {
+    orderId,
+    auctionId,
+    productId,
+    productTitle,
+    buyerId,
+    sellerId,
+    totalAmount,
+    currency,
+    paymentMethod,
+    deliveredAt,
+    completedAt,
+  } = payload;
+
+  const hasRequiredStrings = [
+    orderId,
+    auctionId,
+    productId,
+    productTitle,
+    buyerId,
+    sellerId,
+    totalAmount,
+    deliveredAt,
+    completedAt,
+  ].every((val) => typeof val === 'string' && val.trim().length > 0);
+
+  if (!hasRequiredStrings || currency !== 'VND') {
+    throw new PermanentMessageError(
+      'INVALID_EVENT_PAYLOAD: Missing required fields in order.completed',
+    );
+  }
+
+  const metadata = {
+    orderId,
+    auctionId,
+    productId,
+    paymentMethod: paymentMethod ?? null,
+  };
+
+  return [
+    {
+      userId: buyerId,
+      type: 'ORDER_COMPLETED',
+      title: 'Đơn hàng đã giao thành công',
+      message: `Đơn hàng "${productTitle}" đã được giao và hoàn tất.`,
+      metadata,
+    },
+    {
+      userId: sellerId,
+      type: 'ORDER_COMPLETED',
+      title: 'Đơn hàng đã hoàn tất',
+      message: `Đơn hàng "${productTitle}" đã được giao đến người mua và hoàn tất.`,
+      metadata,
     },
   ];
 }

@@ -1417,7 +1417,7 @@
         "x-backend-path": "/internal/payments/order/{orderId}/cod/confirm",
         "x-auth": "internal",
         "x-roles": [],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "serviceKey": []

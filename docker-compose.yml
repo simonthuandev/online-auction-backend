@@ -334,6 +334,7 @@ services:
       ORDER_PORT: '3004'
       NODE_ENV: 'production'
       INTERNAL_PAYMENT_KEY: '${INTERNAL_PAYMENT_KEY}'
+      PAYMENT_SERVICE_URL: 'http://payment-service:3005'
     volumes:
       - './.local/keys/public.pem:/run/keys/public.pem:ro'
     stop_grace_period: '15s'

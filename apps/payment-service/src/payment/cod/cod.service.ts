@@ -401,4 +401,27 @@ export class CodService {
 
         return result.payment;
     }
+
+    async confirmCodPaymentByOrderId(
+        orderId: string,
+        correlationId?: string,
+    ): Promise<PaymentResponse> {
+        const rows = await this.db.query<{ id: string }>(
+            'SELECT id FROM "Payment" WHERE "orderId" = $1',
+            orderId,
+        );
+        if (!rows[0]) {
+            throw new NotFoundException('No payment found for this order');
+        }
+        return this.confirmCodPayment(
+            rows[0].id,
+            {
+                sub: 'internal',
+                role: 'ADMIN',
+                type: 'access',
+                exp: Math.floor(Date.now() / 1000) + 60,
+            },
+            correlationId,
+        );
+    }
 }

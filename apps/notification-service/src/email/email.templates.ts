@@ -42,6 +42,9 @@ function formatPaymentMethod(method: string): string {
   if (method === 'COD') {
     return 'COD (Tiền mặt khi nhận hàng)';
   }
+  if (method === 'CARD') {
+    return 'Thẻ đã lưu';
+  }
   return method;
 }
 
@@ -143,6 +146,25 @@ function buildSubjectAndDetails(notification: NotificationEmailPayload): {
       }
       return {
         subject: '[Online Auction] Cảnh báo gian lận mới cần duyệt',
+        details,
+      };
+    }
+
+    case 'ORDER_COMPLETED': {
+      const details: EmailDetailRow[] = [];
+      const orderId = readStringField(metadata, 'orderId');
+      const paymentMethod = readStringField(metadata, 'paymentMethod');
+      if (orderId) {
+        details.push({ label: 'Mã đơn hàng', value: orderId });
+      }
+      if (paymentMethod) {
+        details.push({
+          label: 'Phương thức thanh toán',
+          value: formatPaymentMethod(paymentMethod),
+        });
+      }
+      return {
+        subject: '[Online Auction] Đơn hàng đã giao thành công & hoàn tất',
         details,
       };
     }

@@ -67,7 +67,8 @@ describe('PaymentConsumer - payment.succeeded', () => {
 
         expect(sql).toContain('UPDATE "Order" SET status = \'PAID\'');
         expect(params[0]).toBe(paymentId);
-        expect(params[2]).toBe(orderId);
+        expect(params[1]).toBe('COD');
+        expect(params[3]).toBe(orderId);
     });
 
     it('throws regular Error to trigger RabbitMQ retry when order does not exist', async () => {

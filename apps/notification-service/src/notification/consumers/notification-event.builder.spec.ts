@@ -8,6 +8,7 @@ import {
   buildNotificationsFromBidPlaced,
   buildNotificationsFromAuctionEnded,
   buildNotificationsFromPaymentSucceeded,
+  buildNotificationsFromOrderCompleted,
   buildNotificationsFromFraudFlagged,
 } from './notification-event.builder.js';
 
@@ -479,6 +480,86 @@ describe('notification-event.builder (Hàm thuần dựng thông báo từ event
           ['admin-1'],
         ),
       ).toThrow(PermanentMessageError);
+    });
+  });
+
+  describe('buildNotificationsFromOrderCompleted', () => {
+    it('tạo 2 thông báo ORDER_COMPLETED cho cả buyer và seller', () => {
+      const orderId = randomUUID();
+      const auctionId = randomUUID();
+      const productId = randomUUID();
+      const buyerId = randomUUID();
+      const sellerId = randomUUID();
+      const nowIso = '2026-12-28T01:00:00.000Z';
+
+      const drafts = buildNotificationsFromOrderCompleted({
+        eventId: randomUUID(),
+        eventName: 'order.completed',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'order',
+        aggregateId: orderId,
+        aggregateVersion: 1,
+        correlationId: randomUUID(),
+        payload: {
+          orderId,
+          auctionId,
+          productId,
+          productTitle: 'Rolex Datejust 36',
+          buyerId,
+          sellerId,
+          totalAmount: '185000000',
+          currency: 'VND',
+          paymentMethod: 'CARD',
+          deliveredAt: nowIso,
+          completedAt: nowIso,
+        },
+      });
+
+      expect(drafts).toHaveLength(2);
+      expect(drafts[0]).toMatchObject({
+        userId: buyerId,
+        type: 'ORDER_COMPLETED',
+        metadata: { orderId, auctionId, productId, paymentMethod: 'CARD' },
+      });
+      expect(drafts[1]).toMatchObject({
+        userId: sellerId,
+        type: 'ORDER_COMPLETED',
+        metadata: { orderId, auctionId, productId, paymentMethod: 'CARD' },
+      });
+    });
+
+    it('hỗ trợ paymentMethod CARD cho payment.succeeded', () => {
+      const orderId = randomUUID();
+      const paymentId = randomUUID();
+      const userId = randomUUID();
+      const drafts = buildNotificationsFromPaymentSucceeded({
+        eventId: randomUUID(),
+        eventName: 'payment.succeeded',
+        schemaVersion: 1,
+        occurredAt: '2026-12-28T01:00:00.000Z',
+        producer: 'payment',
+        aggregateId: paymentId,
+        aggregateVersion: 1,
+        correlationId: randomUUID(),
+        payload: {
+          paymentId,
+          orderId,
+          userId,
+          amount: '1000000',
+          currency: 'VND',
+          paymentMethod: 'CARD',
+          transactionId: 'CARD-1234',
+          paidAt: '2026-12-28T01:00:00.000Z',
+        },
+      });
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0].type).toBe('PAYMENT_SUCCESS');
+      expect(drafts[0].metadata).toEqual({
+        orderId,
+        paymentId,
+        paymentMethod: 'CARD',
+      });
     });
   });
 });

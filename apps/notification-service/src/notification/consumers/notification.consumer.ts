@@ -10,6 +10,7 @@ import {
   buildNotificationsFromBidPlaced,
   buildNotificationsFromAuctionEnded,
   buildNotificationsFromPaymentSucceeded,
+  buildNotificationsFromOrderCompleted,
   buildNotificationsFromFraudFlagged,
   validateFraudFlaggedEvent,
   type NotificationDraft,
@@ -71,6 +72,23 @@ export class NotificationConsumer {
     event: IntegrationEvent,
   ): Promise<(() => void) | void> {
     const drafts = buildNotificationsFromPaymentSucceeded(event);
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
+  }
+
+  /**
+   * Xử lý sự kiện order.completed:
+   * Tạo thông báo ORDER_COMPLETED cho cả người mua và người bán.
+   */
+  async handleOrderCompleted(
+    tx: Transaction,
+    event: IntegrationEvent,
+  ): Promise<(() => void) | void> {
+    const drafts = buildNotificationsFromOrderCompleted(event);
     return this.persistAndDispatch(
       tx,
       event.eventId,

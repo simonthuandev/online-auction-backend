@@ -84,6 +84,19 @@ export class ServiceHandlers implements OnModuleInit {
       },
     );
 
+    // [POST] /internal/payments/order/{orderId}/cod/confirm
+    this.http.register(
+      'payment_post__internal_payments_order_orderId_cod_confirm',
+      async (request) => {
+        const orderId = String(request.params.orderId);
+        const correlationId = request.requestId;
+        return this.codService.confirmCodPaymentByOrderId(
+          orderId,
+          correlationId,
+        );
+      },
+    );
+
     // [GET] /api/admin/payments/cod
     this.http.register(
       'payment_get__api_admin_payments_cod',

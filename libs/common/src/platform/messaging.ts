@@ -57,7 +57,9 @@ export async function enqueueEvent(tx: Transaction, event: IntegrationEvent) {
       ? 'auction_exchange'
       : event.producer === 'payment'
         ? 'payment_exchange'
-        : 'ai_exchange',
+        : event.producer === 'order'
+          ? 'order_exchange'
+          : 'ai_exchange',
     event.eventName,
     JSON.stringify(event),
   );
@@ -81,7 +83,7 @@ export class Messaging implements OnApplicationBootstrap, OnModuleDestroy {
       await this.rmq.consume(entry.queue, (event) =>
         this.handle(entry.queue, event),
       );
-    if (['auction', 'payment'].includes(service)) {
+    if (['auction', 'payment', 'order'].includes(service)) {
       this.timer = setInterval(() => {
         this.running = this.relay();
       }, 500);
