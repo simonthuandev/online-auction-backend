@@ -790,7 +790,12 @@
               "AUCTION_WON",
               "AUCTION_ENDED",
               "PAYMENT_SUCCESS",
-              "FRAUD_ALERT"
+              "FRAUD_ALERT",
+              "ORDER_COMPLETED",
+              "SELLER_APPLICATION_UPDATE",
+              "DEPOSIT_HELD",
+              "DEPOSIT_REFUNDED",
+              "DEPOSIT_FORFEITED"
             ]
           },
           "isRead": {

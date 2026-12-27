@@ -1734,7 +1734,8 @@
                     "type": "string",
                     "enum": [
                       "product",
-                      "avatar"
+                      "avatar",
+                      "kyc"
                     ]
                   }
                 },

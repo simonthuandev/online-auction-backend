@@ -430,6 +430,158 @@
       ]
     },
     {
+      "endpoint": "/api/seller-applications/me",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://auth-service:3001"
+          ],
+          "url_pattern": "/seller-applications/me",
+          "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/seller-applications",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://auth-service:3001"
+          ],
+          "url_pattern": "/seller-applications",
+          "method": "POST",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/admin/seller-applications",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://auth-service:3001"
+          ],
+          "url_pattern": "/admin/seller-applications",
+          "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/admin/seller-applications/{id}/review",
+      "method": "PATCH",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://auth-service:3001"
+          ],
+          "url_pattern": "/admin/seller-applications/{id}/review",
+          "method": "PATCH",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
       "endpoint": "/api/product/health",
       "method": "GET",
       "output_encoding": "no-op",
@@ -1056,6 +1208,44 @@
       ]
     },
     {
+      "endpoint": "/api/auctions/{id}/deposit-status",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://auction-service:3003"
+          ],
+          "url_pattern": "/auctions/{id}/deposit-status",
+          "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
       "endpoint": "/api/order/health",
       "method": "GET",
       "output_encoding": "no-op",
@@ -1153,6 +1343,120 @@
           ],
           "url_pattern": "/orders/{id}",
           "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/admin/orders",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://order-service:3004"
+          ],
+          "url_pattern": "/admin/orders",
+          "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/admin/orders/{id}/deliver",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://order-service:3004"
+          ],
+          "url_pattern": "/admin/orders/{id}/deliver",
+          "method": "POST",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/admin/orders/{id}/cancel-default",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://order-service:3004"
+          ],
+          "url_pattern": "/admin/orders/{id}/cancel-default",
+          "method": "POST",
           "encoding": "no-op"
         }
       ]
@@ -1383,6 +1687,196 @@
           ],
           "url_pattern": "/admin/payments/cod",
           "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/payment-methods/cards",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://payment-service:3005"
+          ],
+          "url_pattern": "/payment-methods/cards",
+          "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/payment-methods/cards",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://payment-service:3005"
+          ],
+          "url_pattern": "/payment-methods/cards",
+          "method": "POST",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/payment-methods/cards/{id}",
+      "method": "DELETE",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://payment-service:3005"
+          ],
+          "url_pattern": "/payment-methods/cards/{id}",
+          "method": "DELETE",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/deposits/me",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://payment-service:3005"
+          ],
+          "url_pattern": "/deposits/me",
+          "method": "GET",
+          "encoding": "no-op"
+        }
+      ]
+    },
+    {
+      "endpoint": "/api/deposits",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "timeout": "5000ms",
+      "input_headers": [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id"
+      ],
+      "input_query_strings": [
+        "*"
+      ],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "disable_jwk_security": true,
+          "jwk_local_path": "/etc/krakend/keys/jwk.json",
+          "issuer": "online-auction",
+          "audience": [
+            "online-auction-api"
+          ],
+          "cache": false
+        }
+      },
+      "backend": [
+        {
+          "host": [
+            "http://payment-service:3005"
+          ],
+          "url_pattern": "/deposits",
+          "method": "POST",
           "encoding": "no-op"
         }
       ]
