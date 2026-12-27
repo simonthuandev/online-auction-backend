@@ -12,6 +12,9 @@ import {
   buildNotificationsFromPaymentSucceeded,
   buildNotificationsFromOrderCompleted,
   buildNotificationsFromSellerApplicationUpdated,
+  buildNotificationsFromDepositHeld,
+  buildNotificationsFromDepositRefunded,
+  buildNotificationsFromDepositForfeited,
   buildNotificationsFromFraudFlagged,
   validateSellerApplicationUpdatedEvent,
   validateFraudFlaggedEvent,
@@ -130,6 +133,45 @@ export class NotificationConsumer {
       valid,
       adminIds,
     );
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
+  }
+
+  async handleDepositHeld(
+    tx: Transaction,
+    event: IntegrationEvent,
+  ): Promise<(() => void) | void> {
+    const drafts = buildNotificationsFromDepositHeld(event);
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
+  }
+
+  async handleDepositRefunded(
+    tx: Transaction,
+    event: IntegrationEvent,
+  ): Promise<(() => void) | void> {
+    const drafts = buildNotificationsFromDepositRefunded(event);
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
+  }
+
+  async handleDepositForfeited(
+    tx: Transaction,
+    event: IntegrationEvent,
+  ): Promise<(() => void) | void> {
+    const drafts = buildNotificationsFromDepositForfeited(event);
     return this.persistAndDispatch(
       tx,
       event.eventId,

@@ -16,6 +16,10 @@ import {
   formatDecimal,
   formatDate,
 } from '../query/auction-query.service.js';
+import {
+  calculateDepositAmount,
+  resolveTieredDepositRateBps,
+} from '../deposit/auction-deposit.domain.js';
 
 export interface CreateAuctionInput {
   productId: string;
@@ -23,6 +27,7 @@ export interface CreateAuctionInput {
   bidIncrement: string;
   startTime: string;
   endTime: string;
+  requireDeposit?: boolean;
 }
 
 const UUID_REGEX =
@@ -38,6 +43,8 @@ interface AuctionRow {
   startingPrice: string;
   currentPrice: string;
   bidIncrement: string;
+  depositRateBps?: number;
+  depositAmount?: string;
   currency: string;
   startTime: Date | string;
   endTime: Date | string;
@@ -95,74 +102,156 @@ export class AuctionCreateService {
           }
 
           const auctionId = randomUUID();
+          const requireDeposit = body.requireDeposit === true;
+          const depositRateBps = requireDeposit
+            ? resolveTieredDepositRateBps(BigInt(body.startingPrice))
+            : 0;
+          const depositAmount = requireDeposit
+            ? calculateDepositAmount(
+                BigInt(body.startingPrice),
+                depositRateBps,
+              ).toString()
+            : '0';
 
-          const rows = await tx.query<AuctionRow>(
-            `INSERT INTO "Auction" (
-              "id",
-              "productId",
-              "sellerId",
-              "productTitle",
-              "productThumbnail",
-              "startingPrice",
-              "currentPrice",
-              "bidIncrement",
-              "currency",
-              "startTime",
-              "endTime",
-              "status",
-              "version",
-              "initializationRequest",
-              "createdAt",
-              "updatedAt"
-            ) VALUES (
-              $1,
-              $2,
-              $3,
-              NULL,
-              NULL,
-              $4::numeric,
-              $4::numeric,
-              $5::numeric,
-              'VND',
-              $6::timestamp,
-              $7::timestamp,
-              'INITIALIZING',
-              0,
-              $8::jsonb,
-              timezone('UTC', now()),
-              timezone('UTC', now())
-            ) RETURNING
-              "id",
-              "productId",
-              "sellerId",
-              "productTitle",
-              "productThumbnail",
-              "startingPrice"::text,
-              "currentPrice"::text,
-              "bidIncrement"::text,
-              "currency",
-              "startTime",
-              "endTime",
-              "status",
-              "version",
-              "winnerId",
-              "finalPrice"::text`,
-            auctionId,
-            body.productId,
+          const initRequestJson = JSON.stringify({
+            productId: body.productId,
             sellerId,
-            body.startingPrice,
-            body.bidIncrement,
-            startDate.toISOString(),
-            endDate.toISOString(),
-            JSON.stringify({
-              productId: body.productId,
-              sellerId,
-              startingPrice: body.startingPrice,
-              bidIncrement: body.bidIncrement,
-              startTime: body.startTime,
-              endTime: body.endTime,
-            }),
-          );
+            startingPrice: body.startingPrice,
+            bidIncrement: body.bidIncrement,
+            startTime: body.startTime,
+            endTime: body.endTime,
+            ...(requireDeposit ? { requireDeposit: true } : {}),
+          });
+
+          const rows = requireDeposit
+            ? await tx.query<AuctionRow>(
+                `INSERT INTO "Auction" (
+                  "id",
+                  "productId",
+                  "sellerId",
+                  "productTitle",
+                  "productThumbnail",
+                  "startingPrice",
+                  "currentPrice",
+                  "bidIncrement",
+                  "depositRateBps",
+                  "depositAmount",
+                  "currency",
+                  "startTime",
+                  "endTime",
+                  "status",
+                  "version",
+                  "initializationRequest",
+                  "createdAt",
+                  "updatedAt"
+                ) VALUES (
+                  $1,
+                  $2,
+                  $3,
+                  NULL,
+                  NULL,
+                  $4::numeric,
+                  $4::numeric,
+                  $5::numeric,
+                  $6::int,
+                  $7::numeric,
+                  'VND',
+                  $8::timestamp,
+                  $9::timestamp,
+                  'INITIALIZING',
+                  0,
+                  $10::jsonb,
+                  timezone('UTC', now()),
+                  timezone('UTC', now())
+                ) RETURNING
+                  "id",
+                  "productId",
+                  "sellerId",
+                  "productTitle",
+                  "productThumbnail",
+                  "startingPrice"::text,
+                  "currentPrice"::text,
+                  "bidIncrement"::text,
+                  "depositRateBps",
+                  "depositAmount"::text,
+                  "currency",
+                  "startTime",
+                  "endTime",
+                  "status",
+                  "version",
+                  "winnerId",
+                  "finalPrice"::text`,
+                auctionId,
+                body.productId,
+                sellerId,
+                body.startingPrice,
+                body.bidIncrement,
+                depositRateBps,
+                depositAmount,
+                startDate.toISOString(),
+                endDate.toISOString(),
+                initRequestJson,
+              )
+            : await tx.query<AuctionRow>(
+                `INSERT INTO "Auction" (
+                  "id",
+                  "productId",
+                  "sellerId",
+                  "productTitle",
+                  "productThumbnail",
+                  "startingPrice",
+                  "currentPrice",
+                  "bidIncrement",
+                  "currency",
+                  "startTime",
+                  "endTime",
+                  "status",
+                  "version",
+                  "initializationRequest",
+                  "createdAt",
+                  "updatedAt"
+                ) VALUES (
+                  $1,
+                  $2,
+                  $3,
+                  NULL,
+                  NULL,
+                  $4::numeric,
+                  $4::numeric,
+                  $5::numeric,
+                  'VND',
+                  $6::timestamp,
+                  $7::timestamp,
+                  'INITIALIZING',
+                  0,
+                  $8::jsonb,
+                  timezone('UTC', now()),
+                  timezone('UTC', now())
+                ) RETURNING
+                  "id",
+                  "productId",
+                  "sellerId",
+                  "productTitle",
+                  "productThumbnail",
+                  "startingPrice"::text,
+                  "currentPrice"::text,
+                  "bidIncrement"::text,
+                  "currency",
+                  "startTime",
+                  "endTime",
+                  "status",
+                  "version",
+                  "winnerId",
+                  "finalPrice"::text`,
+                auctionId,
+                body.productId,
+                sellerId,
+                body.startingPrice,
+                body.bidIncrement,
+                startDate.toISOString(),
+                endDate.toISOString(),
+                initRequestJson,
+              );
 
           const row = rows[0]!;
           return {
@@ -174,6 +263,14 @@ export class AuctionCreateService {
             startingPrice: formatDecimal(row.startingPrice),
             currentPrice: formatDecimal(row.currentPrice),
             bidIncrement: formatDecimal(row.bidIncrement),
+            ...(requireDeposit
+              ? {
+                  depositRateBps: row.depositRateBps ?? depositRateBps,
+                  depositAmount: formatDecimal(
+                    row.depositAmount ?? depositAmount,
+                  ),
+                }
+              : {}),
             currency: 'VND',
             startTime: formatDate(row.startTime),
             endTime: formatDate(row.endTime),

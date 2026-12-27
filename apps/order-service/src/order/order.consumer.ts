@@ -92,4 +92,59 @@ export class OrderConsumer {
             payload.productThumbnail ?? null,
         );
     }
+
+    /**
+     * Xử lý sự kiện deposit.applied:
+     * Cập nhật depositAmount và payableAmount (= max(0, totalAmount - depositAmount)) trên Order.
+     * Nếu Order chưa được tạo (đến sau auction.ended), ném Error để RabbitMQ retry.
+     */
+    async handleDepositApplied(
+        tx: Transaction,
+        event: IntegrationEvent,
+    ): Promise<void> {
+        if (event.eventName !== 'deposit.applied') return;
+        const payload = event.payload;
+        if (!payload?.auctionId || !payload?.userId || !payload?.amount) {
+            throw new PermanentMessageError(
+                'INVALID_DEPOSIT_APPLIED_PAYLOAD: Missing required fields',
+            );
+        }
+
+        const rows = await tx.query<{
+            id: string;
+            totalAmount: string;
+            status: string;
+        }>(
+            'SELECT id, "totalAmount"::text, status FROM "Order" WHERE "auctionId" = $1 AND "buyerId" = $2 FOR UPDATE',
+            payload.auctionId,
+            payload.userId,
+        );
+
+        const order = rows[0];
+        if (!order) {
+            throw new Error(
+                `ORDER_NOT_FOUND_YET: Order for auction ${payload.auctionId} not created yet, retrying...`,
+            );
+        }
+
+        if (order.status !== 'PENDING_PAYMENT') {
+            return;
+        }
+
+        const totalBig = BigInt(String(order.totalAmount).split('.')[0]);
+        const depositBig = BigInt(String(payload.amount).split('.')[0]);
+        const appliedDeposit = depositBig > totalBig ? totalBig : depositBig;
+        const payableBig = totalBig - appliedDeposit;
+
+        await tx.execute(
+            `UPDATE "Order"
+             SET "depositAmount" = $1::numeric,
+                 "payableAmount" = $2::numeric,
+                 "updatedAt" = timezone('UTC', now())
+             WHERE id = $3`,
+            appliedDeposit.toString(),
+            payableBig.toString(),
+            order.id,
+        );
+    }
 }

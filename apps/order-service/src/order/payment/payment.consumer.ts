@@ -11,7 +11,7 @@ export interface PaymentSucceededPayload {
     userId: string;
     amount: string;
     currency: 'VND';
-    paymentMethod: 'COD' | 'VNPAY';
+    paymentMethod: 'COD' | 'VNPAY' | 'CARD';
     transactionId: string;
     paidAt: string;
 }
@@ -21,6 +21,8 @@ interface OrderRow {
     buyerId: string;
     sellerId: string;
     totalAmount: string | number;
+    depositAmount?: string | number | null;
+    payableAmount?: string | number | null;
     currency: string;
     status: 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'COMPLETED';
     paymentId: string | null;
@@ -68,7 +70,7 @@ export class PaymentConsumer {
 
         // Tìm Order theo payload.orderId với khóa FOR UPDATE
         const orders = await tx.query<OrderRow>(
-            'SELECT id, "buyerId", "sellerId", "totalAmount"::text, currency, status, "paymentId", "paidAt" FROM "Order" WHERE id = $1 FOR UPDATE',
+            'SELECT id, "buyerId", "sellerId", "totalAmount"::text, "depositAmount"::text, "payableAmount"::text, currency, status, "paymentId", "paidAt" FROM "Order" WHERE id = $1 FOR UPDATE',
             payload.orderId,
         );
 
@@ -86,8 +88,13 @@ export class PaymentConsumer {
             );
         }
 
-        // Đối chiếu buyerId == userId, totalAmount == amount, currency
-        const orderAmount = String(order.totalAmount).split('.')[0];
+        // Đối chiếu buyerId == userId, payableAmount (hoặc totalAmount - depositAmount) == amount, currency
+        const totalBig = BigInt(String(order.totalAmount).split('.')[0]);
+        const depositBig = BigInt(String(order.depositAmount ?? '0').split('.')[0]);
+        const orderAmount =
+            order.payableAmount != null
+                ? String(order.payableAmount).split('.')[0]
+                : (totalBig > depositBig ? totalBig - depositBig : 0n).toString();
         const eventAmount = String(payload.amount).split('.')[0];
 
         if (

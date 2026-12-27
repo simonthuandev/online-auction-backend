@@ -35,6 +35,8 @@ export interface AuctionDto {
   startingPrice: string;
   currentPrice: string;
   bidIncrement: string;
+  depositRateBps?: number;
+  depositAmount?: string;
   currency: 'VND';
   startTime: string;
   endTime: string;
@@ -126,6 +128,12 @@ export function mapAuction(auction: Auction): AuctionDto {
     startingPrice: formatDecimal(auction.startingPrice),
     currentPrice: formatDecimal(auction.currentPrice),
     bidIncrement: formatDecimal(auction.bidIncrement),
+    ...(typeof auction.depositRateBps === 'number'
+      ? { depositRateBps: auction.depositRateBps }
+      : {}),
+    ...(auction.depositAmount != null
+      ? { depositAmount: formatDecimal(auction.depositAmount) }
+      : {}),
     currency: 'VND',
     startTime: formatDate(auction.startTime),
     endTime: formatDate(auction.endTime),

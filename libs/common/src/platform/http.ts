@@ -146,6 +146,8 @@ export function resolveInternalServiceKey(
   if (service === 'order') return env.INTERNAL_PAYMENT_KEY;
   if (service === 'payment') return env.INTERNAL_PAYMENT_KEY;
   if (service === 'auth') return env.INTERNAL_NOTIFICATION_KEY;
+  if (service === 'auction')
+    return env.INTERNAL_DEPOSIT_KEY ?? env.PLATFORM_ADMIN_KEY;
   return undefined;
 }
 const demoAllowed = () =>

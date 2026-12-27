@@ -1,12 +1,14 @@
 import {
   Injectable,
   OnModuleInit,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { HttpHandlers, EventHandlers, type AuthRequest } from '@app/common';
 import { AuctionQueryService } from './auction/query/auction-query.service.js';
 import { AuctionCreateService } from './auction/create/auction-create.service.js';
 import { AuctionBidService } from './auction/bid/auction-bid.service.js';
+import { AuctionDepositService } from './auction/deposit/auction-deposit.service.js';
 
 /** Register service-owned business handlers here; infrastructure is already wired. */
 @Injectable()
@@ -17,6 +19,7 @@ export class ServiceHandlers implements OnModuleInit {
     private readonly auctionQuery: AuctionQueryService,
     private readonly auctionCreate: AuctionCreateService,
     private readonly auctionBid: AuctionBidService,
+    @Optional() private readonly auctionDeposit?: AuctionDepositService,
   ) {}
 
   onModuleInit() {
@@ -89,5 +92,40 @@ export class ServiceHandlers implements OnModuleInit {
         );
       },
     );
+
+    if (this.auctionDeposit) {
+      const depositService = this.auctionDeposit;
+      this.http.register(
+        'auction_get__api_auctions_id_deposit-status',
+        async (request: AuthRequest) => {
+          const userId = request.principal?.sub;
+          if (!userId) {
+            throw new UnauthorizedException('Unauthenticated');
+          }
+          return depositService.getMyDepositStatus(
+            String(request.params.id),
+            userId,
+            request.requestId,
+          );
+        },
+      );
+
+      this.http.register(
+        'auction_get__internal_auctions_id_deposit-context',
+        async (request: AuthRequest) => {
+          return depositService.getDepositContext(String(request.params.id));
+        },
+      );
+
+      for (const eventName of [
+        'deposit.held',
+        'deposit.refunded',
+        'deposit.forfeited',
+      ] as const) {
+        this.events.register(eventName, async (tx, event) =>
+          depositService.handleDepositEvent(tx, event),
+        );
+      }
+    }
   }
 }

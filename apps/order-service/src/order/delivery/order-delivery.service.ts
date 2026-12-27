@@ -26,6 +26,10 @@ export interface DeliverOrderInput {
   deliveryNote?: string;
 }
 
+export interface CancelDefaultOrderInput {
+  reason: string;
+}
+
 interface LockedOrderRow {
   id: string;
   auctionId: string;
@@ -240,6 +244,127 @@ export class OrderDeliveryService {
       };
 
       await enqueueEvent(tx, event);
+    });
+
+    const updated = await this.prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+    });
+    return mapOrderToResponse(updated);
+  }
+
+  /**
+   * Hủy đơn hàng quá hạn/bùng thanh toán (chỉ ADMIN):
+   * - Order: PENDING_PAYMENT -> CANCELLED
+   * - Phát order.cancelled (reason: PAYMENT_DEFAULT) để:
+   *   1) payment-service tịch thu cọc (FORFEITED) & thông báo DEPOSIT_FORFEITED
+   *   2) product-service trả sản phẩm SOLD -> READY cho seller đấu giá lại
+   */
+  async cancelDefaultOrder(
+    orderId: string,
+    principal: Principal,
+    body: CancelDefaultOrderInput,
+    correlationId: string,
+  ): Promise<OrderResponse> {
+    if (principal.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Forbidden: Only ADMIN can cancel defaulted orders',
+      );
+    }
+
+    const reason =
+      typeof body?.reason === 'string' ? body.reason.trim() : '';
+    if (!reason || reason.length > 500) {
+      throw new BadRequestException(
+        'reason must be between 1 and 500 characters',
+      );
+    }
+
+    await this.db.transaction(async (tx) => {
+      const rows = await tx.query<LockedOrderRow>(
+        `SELECT
+           id,
+           "auctionId",
+           "productId",
+           "buyerId",
+           "sellerId",
+           "totalAmount"::text,
+           "depositAmount"::text,
+           "payableAmount"::text,
+           currency,
+           status,
+           "productTitle",
+           "productThumbnail",
+           "paymentId",
+           "paymentMethod",
+           "paidAt",
+           "deliveredAt",
+           "completedAt",
+           "deliveryNote",
+           "cancelledAt",
+           "cancellationReason",
+           "createdAt",
+           "updatedAt",
+           to_char(timezone('UTC', now()), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "dbNow"
+         FROM "Order"
+         WHERE id = $1
+         FOR UPDATE`,
+        orderId,
+      );
+
+      const order = rows[0];
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+      if (order.status === 'CANCELLED') {
+        return;
+      }
+      if (order.status !== 'PENDING_PAYMENT') {
+        throw new ConflictException(
+          'Only PENDING_PAYMENT orders can be cancelled for payment default',
+        );
+      }
+
+      const nowIso = new Date(order.dbNow).toISOString();
+      await tx.execute(
+        `UPDATE "Order"
+         SET status = 'CANCELLED'::"OrderStatus",
+             "cancelledAt" = $1::timestamp,
+             "cancelledBy" = $2,
+             "cancellationReason" = $3,
+             "updatedAt" = $1::timestamp
+         WHERE id = $4`,
+        nowIso,
+        principal.sub,
+        reason,
+        order.id,
+      );
+
+      const totalAmount = String(order.totalAmount).split('.')[0];
+      await enqueueEvent(tx, {
+        eventId: randomUUID(),
+        eventName: 'order.cancelled',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'order',
+        aggregateId: order.id,
+        aggregateVersion: 1,
+        correlationId: UUID_REGEX.test(correlationId)
+          ? correlationId
+          : randomUUID(),
+        payload: {
+          orderId: order.id,
+          auctionId: order.auctionId,
+          productId: order.productId,
+          productTitle: order.productTitle,
+          buyerId: order.buyerId,
+          sellerId: order.sellerId,
+          totalAmount,
+          currency: 'VND',
+          reason: 'PAYMENT_DEFAULT',
+          note: reason,
+          cancelledAt: nowIso,
+        },
+      });
     });
 
     const updated = await this.prisma.order.findUniqueOrThrow({

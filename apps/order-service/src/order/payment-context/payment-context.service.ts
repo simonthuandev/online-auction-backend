@@ -11,6 +11,8 @@ export interface PaymentContextResponse {
     buyerId: string;
     sellerId: string;
     amount: string;
+    depositAmount?: string;
+    payableAmount?: string;
     currency: 'VND';
     status: 'PENDING_PAYMENT';
 }
@@ -20,10 +22,9 @@ export class PaymentContextService {
     constructor(private readonly prisma: PrismaService) { }
 
     /**
-     * Lấy ngữ cảnh thanh toán của đơn hàng cho payment-service
-     * - Order không tồn tại -> 404 NotFound
-     * - Trạng thái khác PENDING_PAYMENT -> 409 Conflict
-     * - Trả về đúng 6 trường trong schema PaymentContext
+     * Lấy ngữ cảnh thanh toán của đơn hàng cho payment-service.
+     * - Trả về amount = payableAmount (totalAmount - depositAmount).
+     * - Chỉ đính kèm depositAmount/payableAmount khi depositAmount > 0 để tương thích contract/test cũ.
      */
     async getPaymentContext(orderId: string): Promise<PaymentContextResponse> {
         const order = await this.prisma.order.findUnique({
@@ -40,11 +41,28 @@ export class PaymentContextService {
             );
         }
 
+        const totalBig = BigInt(order.totalAmount.toFixed(0));
+        const depositBig = order.depositAmount
+            ? BigInt(order.depositAmount.toFixed(0))
+            : 0n;
+        const payableBig = order.payableAmount
+            ? BigInt(order.payableAmount.toFixed(0))
+            : totalBig > depositBig
+                ? totalBig - depositBig
+                : 0n;
+        const payableStr = payableBig.toString();
+
         return {
             orderId: order.id,
             buyerId: order.buyerId,
             sellerId: order.sellerId,
-            amount: order.totalAmount.toFixed(0),
+            amount: payableStr,
+            ...(depositBig > 0n
+                ? {
+                    depositAmount: depositBig.toString(),
+                    payableAmount: payableStr,
+                }
+                : {}),
             currency: 'VND',
             status: 'PENDING_PAYMENT',
         };

@@ -24,6 +24,18 @@ export type SellerApplicationUpdatedEvent = Extract<
   IntegrationEvent,
   { eventName: 'seller.application.updated' }
 >;
+export type DepositHeldEvent = Extract<
+  IntegrationEvent,
+  { eventName: 'deposit.held' }
+>;
+export type DepositRefundedEvent = Extract<
+  IntegrationEvent,
+  { eventName: 'deposit.refunded' }
+>;
+export type DepositForfeitedEvent = Extract<
+  IntegrationEvent,
+  { eventName: 'deposit.forfeited' }
+>;
 export type FraudFlaggedEvent = Extract<
   IntegrationEvent,
   { eventName: 'fraud.flagged' }
@@ -472,6 +484,98 @@ export function buildNotificationsFromSellerApplicationUpdated(
         status: 'REJECTED',
         shopName,
         ...(rejectionReason ? { rejectionReason } : {}),
+      },
+    },
+  ];
+}
+
+export function buildNotificationsFromDepositHeld(
+  event: IntegrationEvent,
+): NotificationDraft[] {
+  if (!event || event.eventName !== 'deposit.held') {
+    throw new PermanentMessageError('INVALID_EVENT: Expected deposit.held');
+  }
+  const { depositId, auctionId, userId, amount, cardBrand, cardLast4 } =
+    (event as DepositHeldEvent).payload;
+  if (!depositId || !auctionId || !userId || !amount) {
+    throw new PermanentMessageError(
+      'INVALID_EVENT_PAYLOAD: Missing fields in deposit.held',
+    );
+  }
+  return [
+    {
+      userId,
+      type: 'DEPOSIT_HELD',
+      title: 'Đã tạm giữ tiền đặt cọc',
+      message: `Hệ thống đã tạm giữ ${amount} VND từ thẻ ${cardBrand} •••• ${cardLast4}. Bạn đã có thể đặt giá trong phiên đấu giá này.`,
+      metadata: {
+        depositId,
+        auctionId,
+        amount,
+        cardBrand,
+        cardLast4,
+      },
+    },
+  ];
+}
+
+export function buildNotificationsFromDepositRefunded(
+  event: IntegrationEvent,
+): NotificationDraft[] {
+  if (!event || event.eventName !== 'deposit.refunded') {
+    throw new PermanentMessageError('INVALID_EVENT: Expected deposit.refunded');
+  }
+  const { depositId, auctionId, userId, amount, cardBrand, cardLast4 } =
+    (event as DepositRefundedEvent).payload;
+  if (!depositId || !auctionId || !userId || !amount) {
+    throw new PermanentMessageError(
+      'INVALID_EVENT_PAYLOAD: Missing fields in deposit.refunded',
+    );
+  }
+  return [
+    {
+      userId,
+      type: 'DEPOSIT_REFUNDED',
+      title: 'Đã hoàn lại tiền đặt cọc',
+      message: `Phiên đấu giá đã kết thúc. Khoản cọc ${amount} VND đã được hoàn về thẻ ${cardBrand} •••• ${cardLast4}.`,
+      metadata: {
+        depositId,
+        auctionId,
+        amount,
+        cardBrand,
+        cardLast4,
+      },
+    },
+  ];
+}
+
+export function buildNotificationsFromDepositForfeited(
+  event: IntegrationEvent,
+): NotificationDraft[] {
+  if (!event || event.eventName !== 'deposit.forfeited') {
+    throw new PermanentMessageError(
+      'INVALID_EVENT: Expected deposit.forfeited',
+    );
+  }
+  const { depositId, auctionId, orderId, userId, amount, reason } =
+    (event as DepositForfeitedEvent).payload;
+  if (!depositId || !auctionId || !orderId || !userId || !amount) {
+    throw new PermanentMessageError(
+      'INVALID_EVENT_PAYLOAD: Missing fields in deposit.forfeited',
+    );
+  }
+  return [
+    {
+      userId,
+      type: 'DEPOSIT_FORFEITED',
+      title: 'Khoản đặt cọc đã bị tịch thu',
+      message: `Đơn hàng bị hủy do quá hạn thanh toán (${reason}). Khoản cọc ${amount} VND đã bị tịch thu theo quy định.`,
+      metadata: {
+        depositId,
+        auctionId,
+        orderId,
+        amount,
+        reason,
       },
     },
   ];

@@ -236,4 +236,51 @@ describe('LifecycleConsumer Unit Tests', () => {
       ).rejects.toThrow(PermanentMessageError);
     });
   });
+
+  describe('handleOrderCancelled', () => {
+    it('resets SOLD product back to READY when order cancelled for PAYMENT_DEFAULT', async () => {
+      const auctionId = randomUUID();
+      const productId = randomUUID();
+      lockMock.mockResolvedValueOnce({
+        id: productId,
+        sellerId: randomUUID(),
+        status: 'SOLD',
+        reservedAuctionId: auctionId,
+        reservationSnapshot: { productTitle: 'Watch' },
+        lastAuctionVersion: 2,
+      });
+
+      await consumer.handleOrderCancelled(mockTx, {
+        eventId: randomUUID(),
+        eventName: 'order.cancelled',
+        schemaVersion: 1,
+        occurredAt: new Date().toISOString(),
+        producer: 'order',
+        aggregateId: randomUUID(),
+        aggregateVersion: 1,
+        correlationId: randomUUID(),
+        payload: {
+          orderId: randomUUID(),
+          auctionId,
+          productId,
+          productTitle: 'Watch',
+          buyerId: randomUUID(),
+          sellerId: randomUUID(),
+          totalAmount: '15000000',
+          currency: 'VND',
+          reason: 'PAYMENT_DEFAULT',
+          note: 'Quá hạn',
+          cancelledAt: new Date().toISOString(),
+        },
+      });
+
+      expect(updateMock).toHaveBeenCalledWith(mockTx, {
+        action: 'UPDATE',
+        productId,
+        status: 'READY',
+        lastAuctionVersion: 3,
+        clearReservation: true,
+      });
+    });
+  });
 });

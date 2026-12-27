@@ -843,7 +843,7 @@
           "USER",
           "SELLER"
         ],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -931,7 +931,7 @@
           "USER",
           "SELLER"
         ],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -1062,7 +1062,7 @@
           "USER",
           "SELLER"
         ],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -1171,7 +1171,7 @@
           "USER",
           "SELLER"
         ],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -1294,7 +1294,7 @@
           "USER",
           "SELLER"
         ],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -1514,7 +1514,7 @@
         "x-backend-path": "/internal/deposits/check",
         "x-auth": "internal",
         "x-roles": [],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "serviceKey": []

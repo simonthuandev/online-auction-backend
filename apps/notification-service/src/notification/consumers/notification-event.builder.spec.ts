@@ -10,6 +10,9 @@ import {
   buildNotificationsFromPaymentSucceeded,
   buildNotificationsFromOrderCompleted,
   buildNotificationsFromSellerApplicationUpdated,
+  buildNotificationsFromDepositHeld,
+  buildNotificationsFromDepositRefunded,
+  buildNotificationsFromDepositForfeited,
   buildNotificationsFromFraudFlagged,
 } from './notification-event.builder.js';
 
@@ -643,6 +646,83 @@ describe('notification-event.builder (Hàm thuần dựng thông báo từ event
         status: 'REJECTED',
         rejectionReason: 'Ảnh GPKD mờ',
       });
+    });
+  });
+
+  describe('deposit notifications', () => {
+    const depositId = randomUUID();
+    const auctionId = randomUUID();
+    const orderId = randomUUID();
+    const userId = randomUUID();
+    const nowIso = '2026-12-28T03:00:00.000Z';
+
+    it('builds DEPOSIT_HELD, DEPOSIT_REFUNDED, and DEPOSIT_FORFEITED drafts', () => {
+      const held = buildNotificationsFromDepositHeld({
+        eventId: randomUUID(),
+        eventName: 'deposit.held',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'payment',
+        aggregateId: depositId,
+        aggregateVersion: 1,
+        correlationId: randomUUID(),
+        payload: {
+          depositId,
+          auctionId,
+          userId,
+          amount: '1000000',
+          currency: 'VND',
+          cardBrand: 'VISA',
+          cardLast4: '4242',
+          heldAt: nowIso,
+        },
+      });
+      expect(held[0].type).toBe('DEPOSIT_HELD');
+
+      const refunded = buildNotificationsFromDepositRefunded({
+        eventId: randomUUID(),
+        eventName: 'deposit.refunded',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'payment',
+        aggregateId: depositId,
+        aggregateVersion: 2,
+        correlationId: randomUUID(),
+        payload: {
+          depositId,
+          auctionId,
+          userId,
+          amount: '1000000',
+          currency: 'VND',
+          cardBrand: 'VISA',
+          cardLast4: '4242',
+          settledAt: nowIso,
+        },
+      });
+      expect(refunded[0].type).toBe('DEPOSIT_REFUNDED');
+
+      const forfeited = buildNotificationsFromDepositForfeited({
+        eventId: randomUUID(),
+        eventName: 'deposit.forfeited',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'payment',
+        aggregateId: depositId,
+        aggregateVersion: 3,
+        correlationId: randomUUID(),
+        payload: {
+          depositId,
+          auctionId,
+          orderId,
+          userId,
+          amount: '1000000',
+          currency: 'VND',
+          reason: 'Quá hạn 7 ngày',
+          settledAt: nowIso,
+        },
+      });
+      expect(forfeited[0].type).toBe('DEPOSIT_FORFEITED');
+      expect(forfeited[0].message).toContain('Quá hạn 7 ngày');
     });
   });
 });

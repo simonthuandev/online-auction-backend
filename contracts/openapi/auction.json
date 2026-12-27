@@ -1046,7 +1046,7 @@
           "USER",
           "SELLER"
         ],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -1143,7 +1143,7 @@
         "x-backend-path": "/internal/auctions/{id}/deposit-context",
         "x-auth": "internal",
         "x-roles": [],
-        "x-implementation": "planned",
+        "x-implementation": "implemented",
         "security": [
           {
             "serviceKey": []

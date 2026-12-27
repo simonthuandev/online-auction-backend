@@ -188,6 +188,58 @@ function buildSubjectAndDetails(notification: NotificationEmailPayload): {
         details,
       };
     }
+
+    case 'DEPOSIT_HELD': {
+      const details: EmailDetailRow[] = [];
+      const amount = readStringField(metadata, 'amount');
+      const auctionId = readStringField(metadata, 'auctionId');
+      if (auctionId) {
+        details.push({ label: 'Mã phiên đấu giá', value: auctionId });
+      }
+      if (amount) {
+        details.push({ label: 'Số tiền tạm giữ', value: formatMoney(amount) });
+      }
+      return {
+        subject: '[Online Auction] Đã tạm giữ tiền đặt cọc',
+        details,
+      };
+    }
+
+    case 'DEPOSIT_REFUNDED': {
+      const details: EmailDetailRow[] = [];
+      const amount = readStringField(metadata, 'amount');
+      const auctionId = readStringField(metadata, 'auctionId');
+      if (auctionId) {
+        details.push({ label: 'Mã phiên đấu giá', value: auctionId });
+      }
+      if (amount) {
+        details.push({ label: 'Số tiền hoàn lại', value: formatMoney(amount) });
+      }
+      return {
+        subject: '[Online Auction] Đã hoàn lại tiền đặt cọc',
+        details,
+      };
+    }
+
+    case 'DEPOSIT_FORFEITED': {
+      const details: EmailDetailRow[] = [];
+      const amount = readStringField(metadata, 'amount');
+      const orderId = readStringField(metadata, 'orderId');
+      const reason = readStringField(metadata, 'reason');
+      if (orderId) {
+        details.push({ label: 'Mã đơn hàng', value: orderId });
+      }
+      if (amount) {
+        details.push({ label: 'Số tiền tịch thu', value: formatMoney(amount) });
+      }
+      if (reason) {
+        details.push({ label: 'Lý do', value: reason });
+      }
+      return {
+        subject: '[Online Auction] Thông báo tịch thu khoản đặt cọc',
+        details,
+      };
+    }
   }
 }
 

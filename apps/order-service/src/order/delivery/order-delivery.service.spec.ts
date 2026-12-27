@@ -249,4 +249,70 @@ describe('OrderDeliveryService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(mockDb.transaction).not.toHaveBeenCalled();
   });
+
+  describe('cancelDefaultOrder', () => {
+    it('cancels PENDING_PAYMENT order and enqueues order.cancelled PAYMENT_DEFAULT', async () => {
+      const executed: Array<{ sql: string; values: unknown[] }> = [];
+      mockDb.transaction.mockImplementationOnce(async (cb: any) =>
+        cb({
+          query: vi.fn().mockResolvedValueOnce([
+            {
+              ...baseOrder,
+              status: OrderStatus.PENDING_PAYMENT,
+              totalAmount: '15000000.00',
+              depositAmount: '1500000.00',
+              payableAmount: '13500000.00',
+              dbNow: now.toISOString(),
+            },
+          ]),
+          execute: vi.fn(async (sql: string, ...values: unknown[]) => {
+            executed.push({ sql, values });
+          }),
+        }),
+      );
+      mockPrisma.order.findUniqueOrThrow.mockResolvedValueOnce({
+        ...baseOrder,
+        status: OrderStatus.CANCELLED,
+        cancelledAt: now,
+        cancellationReason: 'Quá hạn 7 ngày',
+      });
+
+      const res = await service.cancelDefaultOrder(
+        orderId,
+        admin,
+        { reason: 'Quá hạn 7 ngày' },
+        correlationId,
+      );
+      expect(res.status).toBe('CANCELLED');
+      expect(executed[0].sql).toContain("status = 'CANCELLED'");
+      expect(executed[1].values[3]).toBe('order_exchange');
+      expect(executed[1].values[4]).toBe('order.cancelled');
+    });
+
+    it('rejects cancelling a PAID order with 409', async () => {
+      mockDb.transaction.mockImplementationOnce(async (cb: any) =>
+        cb({
+          query: vi.fn().mockResolvedValueOnce([
+            {
+              ...baseOrder,
+              status: OrderStatus.PAID,
+              totalAmount: '15000000.00',
+              depositAmount: '0.00',
+              payableAmount: '15000000.00',
+              dbNow: now.toISOString(),
+            },
+          ]),
+          execute: vi.fn(),
+        }),
+      );
+      await expect(
+        service.cancelDefaultOrder(
+          orderId,
+          admin,
+          { reason: 'Hủy' },
+          correlationId,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
 });

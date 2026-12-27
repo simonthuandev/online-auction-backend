@@ -56,6 +56,15 @@ export class ServiceHandlers implements OnModuleInit {
     this.events.register('payment.succeeded', async (tx, event) =>
       this.consumer.handlePaymentSucceeded(tx, event),
     );
+    this.events.register('deposit.held', async (tx, event) =>
+      this.consumer.handleDepositHeld(tx, event),
+    );
+    this.events.register('deposit.refunded', async (tx, event) =>
+      this.consumer.handleDepositRefunded(tx, event),
+    );
+    this.events.register('deposit.forfeited', async (tx, event) =>
+      this.consumer.handleDepositForfeited(tx, event),
+    );
     this.events.register('order.completed', async (tx, event) =>
       this.consumer.handleOrderCompleted(tx, event),
     );

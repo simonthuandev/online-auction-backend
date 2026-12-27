@@ -1,6 +1,7 @@
 import {
     Injectable,
     Inject,
+    BadRequestException,
     NotFoundException,
     ConflictException,
     ForbiddenException,
@@ -10,7 +11,9 @@ import {
 import { randomUUID } from 'node:crypto';
 import {
     PLATFORM_DB,
+    enqueueEvent,
     type Database,
+    type IntegrationEvent,
     type Principal,
     InternalHttp,
     InternalResponseError,
@@ -21,7 +24,8 @@ import { VnpayGateway } from './vnpay.gateway.js';
 
 export interface CreatePaymentInput {
     orderId: string;
-    paymentMethod: 'COD' | 'VNPAY';
+    paymentMethod: 'COD' | 'VNPAY' | 'CARD';
+    cardId?: string;
 }
 
 export interface PaymentResponse {
@@ -32,7 +36,7 @@ export interface PaymentResponse {
     currency: 'VND';
     status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
     paymentUrl: string | null;
-    paymentMethod?: 'COD' | 'VNPAY' | null;
+    paymentMethod?: 'COD' | 'VNPAY' | 'CARD' | null;
     expiresAt?: string | null;
 }
 
@@ -49,7 +53,7 @@ interface PaymentRow {
 interface PaymentAttemptRow {
     id: string;
     paymentId: string;
-    paymentMethod: 'COD' | 'VNPAY';
+    paymentMethod: 'COD' | 'VNPAY' | 'CARD';
     providerReference: string;
     status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
     expiresAt: string | Date;
@@ -96,12 +100,25 @@ export class PaymentService {
             throw new ForbiddenException('You are not the buyer of this order');
         }
 
-        // 2. Kiểm tra cấu hình VNPAY TRƯỚC KHI tạo attempt vào DB
+        // 2. Kiểm tra cấu hình VNPAY hoặc SavedCard TRƯỚC KHI tạo attempt vào DB
         if (paymentMethod === 'VNPAY' && !this.vnpayGateway.isConfigured()) {
             throw new HttpException(
                 'FEATURE_NOT_IMPLEMENTED',
                 HttpStatus.NOT_IMPLEMENTED,
             );
+        }
+
+        if (paymentMethod === 'CARD') {
+            if (!body.cardId || typeof body.cardId !== 'string') {
+                throw new BadRequestException('cardId is required for CARD payment');
+            }
+            const cards = await this.db.query<{ id: string; userId: string }>(
+                'SELECT id, "userId" FROM "SavedCard" WHERE id = $1',
+                body.cardId,
+            );
+            if (!cards[0] || cards[0].userId !== principal.sub) {
+                throw new NotFoundException('Saved card not found');
+            }
         }
 
         // 3. Thực hiện trong withIdempotency
@@ -167,6 +184,84 @@ export class PaymentService {
                         );
                     }
                     // Cùng phương thức: tái sử dụng attempt đang PENDING
+                }
+
+                // Nếu chưa có attempt hợp lệ -> Tạo attempt mới (riêng CARD hoàn tất ngay)
+                if (paymentMethod === 'CARD') {
+                    const attemptId = activeAttempt?.id ?? randomUUID();
+                    const providerReference =
+                        activeAttempt?.providerReference ??
+                        randomUUID().replaceAll('-', '');
+                    const transactionId = `CARD-${providerReference}`;
+                    const nowIso = dbNow.toISOString();
+
+                    if (activeAttempt) {
+                        await tx.execute(
+                            'UPDATE "PaymentAttempt" SET status = \'SUCCESS\', "transactionId" = $1, "paidAt" = $2::timestamp, "updatedAt" = timezone(\'UTC\', now()) WHERE id = $3',
+                            transactionId,
+                            nowIso,
+                            attemptId,
+                        );
+                    } else {
+                        await tx.execute(
+                            'INSERT INTO "PaymentAttempt" (id, "paymentId", "paymentMethod", "providerReference", "transactionId", status, "expiresAt", "paidAt", "createdAt", "updatedAt") VALUES ($1, $2, \'CARD\'::"PaymentMethod", $3, $4, \'SUCCESS\', $5::timestamp, $5::timestamp, timezone(\'UTC\', now()), timezone(\'UTC\', now()))',
+                            attemptId,
+                            payment.id,
+                            providerReference,
+                            transactionId,
+                            nowIso,
+                        );
+                    }
+
+                    await tx.execute(
+                        'UPDATE "Payment" SET status = \'SUCCESS\', "paidAt" = $1::timestamp, "updatedAt" = timezone(\'UTC\', now()) WHERE id = $2',
+                        nowIso,
+                        payment.id,
+                    );
+
+                    const isUuid = (val?: string) =>
+                        Boolean(
+                            val &&
+                                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                                    val,
+                                ),
+                        );
+                    const amountStr = String(payment.amount).split('.')[0];
+                    const event: IntegrationEvent = {
+                        eventId: randomUUID(),
+                        eventName: 'payment.succeeded',
+                        schemaVersion: 1,
+                        occurredAt: nowIso,
+                        producer: 'payment',
+                        aggregateId: payment.id,
+                        aggregateVersion: 1,
+                        correlationId: isUuid(correlationId)
+                            ? correlationId
+                            : randomUUID(),
+                        payload: {
+                            paymentId: payment.id,
+                            orderId: payment.orderId,
+                            userId: payment.userId,
+                            amount: amountStr,
+                            currency: 'VND',
+                            paymentMethod: 'CARD',
+                            transactionId,
+                            paidAt: nowIso,
+                        },
+                    };
+                    await enqueueEvent(tx, event);
+
+                    return {
+                        id: payment.id,
+                        orderId: payment.orderId,
+                        userId: payment.userId,
+                        amount: amountStr,
+                        currency: payment.currency as 'VND',
+                        status: 'SUCCESS' as const,
+                        paymentUrl: null,
+                        paymentMethod: 'CARD' as const,
+                        expiresAt: null,
+                    };
                 }
 
                 // Nếu chưa có attempt hợp lệ -> Tạo attempt mới

@@ -6,6 +6,7 @@ import { PaymentContextService } from './order/payment-context/payment-context.s
 import { PaymentConsumer } from './order/payment/payment.consumer.js';
 import {
   OrderDeliveryService,
+  type CancelDefaultOrderInput,
   type DeliverOrderInput,
 } from './order/delivery/order-delivery.service.js';
 
@@ -76,6 +77,25 @@ export class ServiceHandlers implements OnModuleInit {
         );
       },
     );
+
+    // [POST] /api/admin/orders/{id}/cancel-default
+    this.http.register(
+      'order_post__api_admin_orders_id_cancel-default',
+      async (request) => {
+        const orderId = String(request.params.id);
+        return this.orderDelivery.cancelDefaultOrder(
+          orderId,
+          request.principal!,
+          request.body as CancelDefaultOrderInput,
+          request.requestId,
+        );
+      },
+    );
+
+    // Event: deposit.applied
+    this.events.register('deposit.applied', async (tx, event) => {
+      await this.orderConsumer.handleDepositApplied(tx, event);
+    });
 
     // Event: payment.succeeded (ORDER-04)
     this.events.register('payment.succeeded', async (tx, event) => {
