@@ -1,6 +1,6 @@
 import { ApiError, isUuid } from './api.js';
 
-export const DEFAULT_AI_TIMEOUT_MS = 800;
+export const DEFAULT_AI_TIMEOUT_MS = 3000;
 export const AUCTION_PAGE_SIZE = 100;
 export const PENDING_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const BID_CHECK_CONCURRENCY = 8;
