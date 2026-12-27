@@ -1,0 +1,716 @@
+{
+  "$schema": "./seed-data.schema.json",
+  "users": [
+    {
+      "key": "admin",
+      "id": "10000000-0000-4000-8000-000000000001",
+      "email": "admin@auction.test",
+      "name": "Admin Hệ thống",
+      "role": "ADMIN",
+      "avatarUrl": null
+    },
+    {
+      "key": "seller",
+      "id": "10000000-0000-4000-8000-000000000002",
+      "email": "seller@auction.test",
+      "name": "Minh Khoa Vintage",
+      "role": "SELLER",
+      "avatarUrl": null
+    },
+    {
+      "key": "bidder",
+      "id": "10000000-0000-4000-8000-000000000003",
+      "email": "bidder@auction.test",
+      "name": "Nguyễn Hoàng Nam",
+      "role": "USER",
+      "avatarUrl": null
+    },
+    {
+      "key": "bidder2",
+      "id": "10000000-0000-4000-8000-000000000004",
+      "email": "bidder2@auction.test",
+      "name": "Trần Thảo Vy",
+      "role": "USER",
+      "avatarUrl": null
+    },
+    {
+      "key": "seller2",
+      "id": "10000000-0000-4000-8000-000000000005",
+      "email": "seller2@auction.test",
+      "name": "Lan Anh Luxury",
+      "role": "SELLER",
+      "avatarUrl": null
+    },
+    {
+      "key": "seller3",
+      "id": "10000000-0000-4000-8000-000000000006",
+      "email": "seller3@auction.test",
+      "name": "Tuấn Hải Tech",
+      "role": "SELLER",
+      "avatarUrl": null
+    }
+  ],
+  "categories": [
+    {
+      "key": "dong-ho-cao-cap",
+      "name": "Đồng hồ cao cấp",
+      "description": "Đồng hồ cơ Thụy Sĩ, Nhật Bản và các phiên bản giới hạn sưu tầm."
+    },
+    {
+      "key": "may-anh-co",
+      "name": "Máy ảnh & Ống kính cổ",
+      "description": "Máy ảnh phim rangefinder, SLR cổ điển và ống kính quang học hiếm."
+    },
+    {
+      "key": "cong-nghe-hifi",
+      "name": "Đồ công nghệ & Hi-Fi",
+      "description": "Thiết bị âm thanh hi-end, máy tính cao cấp và phụ kiện kỹ thuật số."
+    },
+    {
+      "key": "trang-suc-da-quy",
+      "name": "Trang sức & Đá quý",
+      "description": "Trang sức vàng, bạc, kim cương và đá quý thiên nhiên chọn lọc."
+    },
+    {
+      "key": "tranh-nghe-thuat",
+      "name": "Tranh & Nghệ thuật",
+      "description": "Tranh sơn dầu, sơn mài, điêu khắc và tác phẩm nghệ thuật đương đại."
+    },
+    {
+      "key": "do-gom-co-vat",
+      "name": "Đồ gốm & Cổ vật",
+      "description": "Gốm sứ truyền thống, đồ đồng và cổ vật có giá trị văn hóa lịch sử."
+    },
+    {
+      "key": "tui-xach-thoi-trang",
+      "name": "Túi xách & Thời trang hàng hiệu",
+      "description": "Túi da thiết kế, phụ kiện xa xỉ và trang phục phiên bản giới hạn."
+    },
+    {
+      "key": "mo-hinh-suu-tam",
+      "name": "Mô hình & Sưu tầm",
+      "description": "Mô hình tỉ lệ, thẻ bài hiếm, tem cổ và vật phẩm văn hóa đại chúng."
+    },
+    {
+      "key": "nhac-cu-thu-cong",
+      "name": "Nhạc cụ thủ công",
+      "description": "Guitar acoustic, violin cổ điển và nhạc cụ chế tác thủ công."
+    },
+    {
+      "key": "xe-co-phu-kien",
+      "name": "Xe cổ & Phụ kiện sưu tầm",
+      "description": "Xe đạp cổ, mũ bảo hiểm vintage và phụ kiện mô tô kinh điển."
+    }
+  ],
+  "products": [
+    {
+      "key": "rolex-datejust-36-2021",
+      "sellerKey": "seller",
+      "categoryKey": "dong-ho-cao-cap",
+      "title": "Rolex Datejust 36 126234 Mặt Xanh Tia Nắng",
+      "description": "### Tổng quan\nPhiên bản **Rolex Datejust 36** ref. 126234 sử dụng niềng khía vàng trắng 18k kết hợp dây Jubilee đặc trưng.\n\n- Tình trạng nguyên bản, chưa qua đánh bóng lại\n- Đầy đủ hộp, sổ hướng dẫn và thẻ bảo hành\n- Đã kiểm tra độ chính xác máy Caliber 3235 (+1 giây/ngày)",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Rolex" },
+        { "label": "Mã tham chiếu", "value": "126234" },
+        { "label": "Đường kính mặt", "value": "36 mm" },
+        { "label": "Bộ máy", "value": "Caliber 3235 Automatic" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "omega-speedmaster-pro",
+      "sellerKey": "seller2",
+      "categoryKey": "dong-ho-cao-cap",
+      "title": "Omega Speedmaster Moonwatch Professional 3861",
+      "description": "### Điểm nổi bật\nMẫu **Moonwatch Sapphire Sandwich** với mặt kính sapphire hai mặt khoe trọn bộ máy lên cót tay Co-Axial Master Chronometer 3861.\n\n- Chống từ trường lên tới 15.000 gauss\n- Hộp đặc biệt kèm dây đeo NATO chưa sử dụng",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Omega" },
+        { "label": "Đường kính mặt", "value": "42 mm" },
+        { "label": "Bộ máy", "value": "Omega 3861 Manual" },
+        { "label": "Chống nước", "value": "50 m" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "seiko-presage-cocktail",
+      "sellerKey": "seller3",
+      "categoryKey": "dong-ho-cao-cap",
+      "title": "Seiko Presage Cocktail Time SRPB41J1",
+      "description": "### Giới thiệu\nĐồng hồ cơ Nhật Bản **Seiko Presage** nổi bật với mặt số xanh đậm chải tia lấy cảm hứng từ ly cocktail Blue Moon.\n\n- Mới 100% nguyên seal hộp\n- Phù hợp đeo công sở và sưu tầm phân khúc phổ thông",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Seiko" },
+        { "label": "Xuất xứ", "value": "Nhật Bản" },
+        { "label": "Đường kính mặt", "value": "40.5 mm" },
+        { "label": "Trữ cót", "value": "41 giờ" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "leica-m6-classic-1994",
+      "sellerKey": "seller",
+      "categoryKey": "may-anh-co",
+      "title": "Leica M6 Classic TTL 0.72 Silver Chrome",
+      "description": "### Tình trạng sưu tầm\nMáy ảnh phim rangefinder **Leica M6 Classic** sản xuất tại Đức năm 1994, ngoại hình đẹp hiếm thấy.\n\n- Đo sáng hoạt động chuẩn xác\n- Màn trập êm ở mọi tốc độ từ 1s đến 1/1000s\n- Kính ngắm trong, không bụi mốc",
+      "condition": "USED",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Hãng sản xuất", "value": "Leica (Đức)" },
+        { "label": "Định dạng phim", "value": "35 mm" },
+        { "label": "Ngàm ống kính", "value": "Leica M" },
+        { "label": "Năm sản xuất", "value": "1994" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "hasselblad-500cm-80mm",
+      "sellerKey": "seller2",
+      "categoryKey": "may-anh-co",
+      "title": "Hasselblad 500C/M kèm Carl Zeiss Planar 80mm f/2.8",
+      "description": "### Biểu tượng medium format\nBộ máy ảnh phim **Hasselblad 500C/M** huyền thoại kèm back phim A12 và ống kính Planar 80mm f/2.8.\n\n- Thấu kính trong vắt, lá khẩu nảy\n- Bao gồm waist-level finder và dây đeo da",
+      "condition": "USED",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Định dạng", "value": "Medium Format 6x6" },
+        { "label": "Ống kính đi kèm", "value": "Carl Zeiss Planar 80mm f/2.8" },
+        { "label": "Back phim", "value": "A12 (120mm)" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "canon-ae1-program-50mm",
+      "sellerKey": "seller",
+      "categoryKey": "may-anh-co",
+      "title": "Canon AE-1 Program kèm Lens FD 50mm f/1.4",
+      "description": "### Lựa chọn cho người chơi phim\nChiếc **Canon AE-1 Program** đã được CLA (vệ sinh, tra dầu, căn chỉnh) toàn bộ đầu năm.\n\n- Tặng kèm 2 cuộn phim Kodak ColorPlus 200\n- Kính sạch, không rễ tre",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Hãng sản xuất", "value": "Canon" },
+        { "label": "Ngàm ống kính", "value": "Canon FD" },
+        { "label": "Ống kính", "value": "50mm f/1.4 SSC" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "mcintosh-ma5300-amp",
+      "sellerKey": "seller3",
+      "categoryKey": "cong-nghe-hifi",
+      "title": "Ampli tích hợp McIntosh MA5300 (100W/kênh)",
+      "description": "### Âm thanh Hi-End Mỹ\nAmpli tích hợp **McIntosh MA5300** nổi bật với đồng hồ VU xanh lam đặc trưng và module DAC DA1 tích hợp.\n\n- Công suất thực 100W/kênh ở 8 Ohms\n- Nguyên thùng xốp hai lớp, remote zin",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "McIntosh" },
+        { "label": "Công suất", "value": "100W/kênh (8 Ohm)" },
+        { "label": "DAC tích hợp", "value": "DA1 32-bit / 384kHz" },
+        { "label": "Trọng lượng", "value": "17.2 kg" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "sony-wh1000xm5-limited",
+      "sellerKey": "seller3",
+      "categoryKey": "cong-nghe-hifi",
+      "title": "Tai nghe Sony WH-1000XM5 Bản Bạc Platinum",
+      "description": "### Chống ồn hàng đầu\nTai nghe không dây **Sony WH-1000XM5** hỗ trợ LDAC, chống ồn chủ động ANC thế hệ mới và thời lượng pin lên đến 30 giờ.\n\n- Hàng mới nguyên hộp chưa kích hoạt bảo hành\n- Kèm hộp đựng vải dệt cứng và cáp 3.5mm",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Sony" },
+        { "label": "Kết nối", "value": "Bluetooth 5.2 / LDAC / 3.5mm" },
+        { "label": "Thời lượng pin", "value": "30 giờ (bật ANC)" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "technics-sl1200mk7-turntable",
+      "sellerKey": "seller3",
+      "categoryKey": "cong-nghe-hifi",
+      "title": "Mâm đĩa than Technics SL-1200MK7 Direct Drive",
+      "description": "### Chuẩn mực DJ & Audiophile\nMâm đĩa than truyền động trực tiếp **Technics SL-1200MK7** sử dụng motor coreless ổn định tốc độ tuyệt đối.\n\n- Tích hợp sẵn cần chữ S cân bằng cao\n- Sản phẩm mới sẵn sàng đóng gói giao toàn quốc",
+      "condition": "NEW",
+      "status": "DRAFT",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Technics" },
+        { "label": "Kiểu truyền động", "value": "Direct Drive" },
+        { "label": "Tốc độ quay", "value": "33-1/3, 45, 78 RPM" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "nhan-sapphire-xanh-18k",
+      "sellerKey": "seller2",
+      "categoryKey": "trang-suc-da-quy",
+      "title": "Nhẫn Sapphire Xanh Ceylon 2.4ct Vàng Trắng 18K",
+      "description": "### Vẻ đẹp hoàng gia\nNhẫn nữ đính viên chủ **Sapphire xanh dương thiên nhiên** giác cắt oval kèm vòng halo kim cương tấm.\n\n- Độ sạch cao, ánh lửa xanh sâu dưới ánh sáng tự nhiên\n- Có thể chỉnh size ni tay miễn phí từ 9 đến 14",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Chất liệu ổ nhẫn", "value": "Vàng trắng 18K (AU750)" },
+        { "label": "Đá chủ", "value": "Sapphire xanh 2.4 ct" },
+        { "label": "Size hiện tại", "value": "Ni 11" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "day-chuyen-ngoc-trai-akoya",
+      "sellerKey": "seller2",
+      "categoryKey": "trang-suc-da-quy",
+      "title": "Dây chuyền Ngọc trai Akoya Nhật Bản 8–8.5mm",
+      "description": "### Tinh tế và cổ điển\nChuỗi **ngọc trai biển Akoya** chọn lọc đồng đều về kích thước và độ bóng xà cừ ánh hồng nhẹ.\n\n- Khóa bạc S925 phủ rhodium chống xỉn màu\n- Chiều dài tiêu chuẩn 45 cm",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Loại ngọc", "value": "Akoya biển (Nhật Bản)" },
+        { "label": "Kích thước hạt", "value": "8.0 – 8.5 mm" },
+        { "label": "Chiều dài", "value": "45 cm" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "lac-tay-cartier-love-style",
+      "sellerKey": "seller2",
+      "categoryKey": "trang-suc-da-quy",
+      "title": "Lắc tay Vàng Hồng 18K Khắc Họa Tiết Đinh Vít",
+      "description": "### Thiết kế vượt thời gian\nLắc tay **vàng hồng 18K nguyên khối** kiểu dáng oval ôm tay thanh lịch.\n\n- Trọng lượng vàng chuẩn xác 21.6 gram\n- Bản nháp chờ bổ sung thêm ảnh chụp cận cạnh khóa",
+      "condition": "LIKE_NEW",
+      "status": "DRAFT",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Chất liệu", "value": "Vàng hồng 18K" },
+        { "label": "Trọng lượng", "value": "21.6 g" },
+        { "label": "Chu vi trong", "value": "16.5 cm" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "tranh-son-dau-pho-co",
+      "sellerKey": "seller",
+      "categoryKey": "tranh-nghe-thuat",
+      "title": "Tranh Sơn Dầu Phố Cổ Hà Nội Mùa Thu (80×120 cm)",
+      "description": "### Tác phẩm nguyên bản\nTranh **sơn dầu trên vải toan** vẽ tay với gam màu ấm, khắc họa nét trầm mặc của phố cổ Hà Nội buổi sớm.\n\n- Đã đóng khung gỗ sồi tự nhiên chắc chắn\n- Có chữ ký tác giả ở góc phải phía dưới",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Chất liệu", "value": "Sơn dầu trên vải canvas" },
+        { "label": "Kích thước", "value": "80 × 120 cm (chưa khung)" },
+        { "label": "Khung tranh", "value": "Gỗ sồi tự nhiên" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "tranh-son-mai-vinh-ha-long",
+      "sellerKey": "seller",
+      "categoryKey": "tranh-nghe-thuat",
+      "title": "Tranh Sơn Mài Khảm Trứng Vịnh Hạ Long (60×90 cm)",
+      "description": "### Thủ công truyền thống\nTác phẩm **sơn mài truyền thống** kết hợp cẩn vỏ trứng và dát vàng lá trên nền vóc gỗ.\n\n- Trải qua 18 công đoạn mài và ủ màu\n- Phù hợp treo phòng khách hoặc phòng làm việc",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Chất liệu", "value": "Sơn mài, vỏ trứng, vàng lá" },
+        { "label": "Kích thước", "value": "60 × 90 cm" },
+        { "label": "Xuất xứ", "value": "Làng nghề Hạ Thái, Hà Nội" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "tuong-dong-truu-tuong",
+      "sellerKey": "seller2",
+      "categoryKey": "tranh-nghe-thuat",
+      "title": "Tượng Điêu Khắc Đồng Nghệ Thuật Đế Đá Marble",
+      "description": "### Nghệ thuật đương đại\nTác phẩm **điêu khắc đồng đúc đặc** phủ patina nâu cổ điển, đặt trên đế đá marble đen tự nhiên.\n\n- Phiên bản đánh số 07/50\n- Chiều cao tổng thể 42 cm",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Chất liệu", "value": "Đồng đúc & đá marble" },
+        { "label": "Chiều cao", "value": "42 cm" },
+        { "label": "Phiên bản", "value": "07/50" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "binh-gom-chu-dau-hoa-lam",
+      "sellerKey": "seller",
+      "categoryKey": "do-gom-co-vat",
+      "title": "Bình Gốm Chu Đậu Vẽ Vàng Men Rạn Cổ (Cao 45 cm)",
+      "description": "### Di sản gốm Việt\n**Bình hút lộc gốm Chu Đậu** họa tiết hoa cúc dây vẽ tay dưới men rạn truyền thống, điểm xuyết vàng 24K.\n\n- Đế gỗ hương chạm khắc đi kèm\n- Không nứt mẻ, nước men đều đẹp",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Dòng gốm", "value": "Gốm Chu Đậu, Hải Dương" },
+        { "label": "Chiều cao", "value": "45 cm" },
+        { "label": "Loại men", "value": "Men rạn cổ vẽ vàng" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "bo-am-tra-tu-sa-nghi-hung",
+      "sellerKey": "seller",
+      "categoryKey": "do-gom-co-vat",
+      "title": "Bộ Ấm Chén Tử Sa Nghi Hưng Đất Chu Nê 180ml",
+      "description": "### Dành cho người thưởng trà\nBộ **ấm tử sa Nghi Hưng** dáng Tây Thi chế tác bán thủ công từ chất đất Chu Nê nguyên khoáng.\n\n- Giữ nhiệt tốt, nắp khít dòng nước mượt\n- Gồm 1 ấm 180ml và 4 chén đồng bộ",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Chất đất", "value": "Chu Nê nguyên khoáng" },
+        { "label": "Dung tích ấm", "value": "180 ml" },
+        { "label": "Số món", "value": "1 ấm + 4 chén" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "lu-huong-dong-co-trieu-nguyen",
+      "sellerKey": "seller",
+      "categoryKey": "do-gom-co-vat",
+      "title": "Lư Hương Đồng Ba Chân Họa Tiết Song Long",
+      "description": "### Cổ vật trưng bày\nChiếc **lư hương đồng đúc dày** nước patina tự nhiên theo thời gian, quai đúc nổi hình đầu lân sắc nét.\n\n- Chiều cao 18 cm, nặng 2.4 kg\n- Bảo quản trong tủ kính chống ẩm",
+      "condition": "USED",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Chất liệu", "value": "Đồng đỏ pha thiếc cổ" },
+        { "label": "Chiều cao", "value": "18 cm" },
+        { "label": "Trọng lượng", "value": "2.4 kg" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "hermes-kelly-28-togo-black",
+      "sellerKey": "seller2",
+      "categoryKey": "tui-xach-thoi-trang",
+      "title": "Hermès Kelly 28 Sellier Da Epsom Đen Khóa Vàng",
+      "description": "### Biểu tượng xa xỉ\nTúi xách **Hermès Kelly 28** da Epsom đứng phom sang trọng, phụ kiện phần cứng mạ vàng.\n\n- Đầy đủ dây đeo, ổ khóa, chìa khóa, dustbag và hộp cam\n- Stamp B sản xuất năm 2023",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Hermès" },
+        { "label": "Chất liệu da", "value": "Epsom" },
+        { "label": "Kích thước", "value": "28 × 22 × 10 cm" },
+        { "label": "Màu khóa", "value": "Gold Hardware" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "chanel-classic-flap-medium",
+      "sellerKey": "seller2",
+      "categoryKey": "tui-xach-thoi-trang",
+      "title": "Chanel Classic Flap Medium Da Caviar Be Nhạt",
+      "description": "### Phom dáng kinh điển\n**Chanel Classic Flap Medium** da bê hạt Caviar chống trầy tốt, dây xích luồn da mạ vàng nhạt.\n\n- 4 góc đáy nguyên vẹn không trầy xước\n- Đã có microchip nội bộ chuẩn hãng",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Chanel" },
+        { "label": "Chất liệu", "value": "Caviar Leather" },
+        { "label": "Kích thước", "value": "25.5 × 15.5 × 6.5 cm" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "lv-keepall-bandouliere-45",
+      "sellerKey": "seller2",
+      "categoryKey": "tui-xach-thoi-trang",
+      "title": "Louis Vuitton Keepall Bandoulière 45 Damier Graphite",
+      "description": "### Túi du lịch cao cấp\nTúi trống du lịch **LV Keepall 45** họa tiết Damier Graphite nam tính, đạt chuẩn hành lý xách tay hàng không.\n\n- Dây đeo chéo vai tháo rời tiện lợi\n- Mới 99%, nội thất sạch không mùi",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Louis Vuitton" },
+        { "label": "Chất liệu", "value": "Damier Graphite Canvas" },
+        { "label": "Kích thước", "value": "45 × 27 × 20 cm" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "bearbrick-1000-kaws-companion",
+      "sellerKey": "seller3",
+      "categoryKey": "mo-hinh-suu-tam",
+      "title": "Bearbrick 1000% Phiên Bản Nghệ Thuật Đương Đại",
+      "description": "### Vật phẩm trưng bày độc đáo\nMô hình **Bearbrick 1000%** chiều cao 70 cm phiên bản giới hạn phát hành tại Nhật Bản.\n\n- Nguyên hộp ship carton ngoài và hộp màu chính hãng\n- Phù hợp trưng bày studio hoặc phòng khách hiện đại",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Hãng sản xuất", "value": "Medicom Toy" },
+        { "label": "Tỉ lệ", "value": "1000% (70 cm)" },
+        { "label": "Chất liệu", "value": "Nhựa ABS cao cấp" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "lego-millennium-falcon-ucs",
+      "sellerKey": "seller3",
+      "categoryKey": "mo-hinh-suu-tam",
+      "title": "LEGO Star Wars Millennium Falcon UCS 75192",
+      "description": "### Bộ lắp ráp huyền thoại\nBộ **LEGO Ultimate Collector Series 75192** gồm 7.541 mảnh ghép, nguyên seal niêm phong hãng.\n\n- Hộp vuông vức, không móp góc\n- Đi kèm sách hướng dẫn dày hơn 460 trang",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Mã sản phẩm", "value": "75192" },
+        { "label": "Số mảnh ghép", "value": "7.541 chi tiết" },
+        { "label": "Kích thước hoàn thiện", "value": "84 × 56 × 21 cm" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "mo-hinh-porsche-911-gt3rs-118",
+      "sellerKey": "seller3",
+      "categoryKey": "mo-hinh-suu-tam",
+      "title": "Mô hình Tĩnh Porsche 911 GT3 RS Tỉ Lệ 1:18 AutoArt",
+      "description": "### Chi tiết sắc sảo\nMô hình **AutoArt 1:18 Porsche 911 GT3 RS** màu cam Lava, mở được cửa, cốp trước và nắp khoang máy.\n\n- Bản nháp để hoàn thiện ảnh chụp nội thất buồng lái",
+      "condition": "LIKE_NEW",
+      "status": "DRAFT",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Hãng sản xuất", "value": "AutoArt" },
+        { "label": "Tỉ lệ", "value": "1:18" },
+        { "label": "Màu sắc", "value": "Lava Orange" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "guitar-taylor-814ce-dlx",
+      "sellerKey": "seller",
+      "categoryKey": "nhac-cu-thu-cong",
+      "title": "Guitar Acoustic Taylor 814ce Deluxe Mặt Sitka",
+      "description": "### Âm sắc giàu chi tiết\nCây **Taylor 814ce Deluxe** dáng Grand Auditorium làm từ gỗ Sitka Spruce nguyên tấm và lưng hông Indian Rosewood.\n\n- Trang bị EQ Expression System 2 zin\n- Kèm hộp cứng Taylor Deluxe màu nâu cổ điển",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Taylor (Mỹ)" },
+        { "label": "Mặt đàn", "value": "Solid Sitka Spruce" },
+        { "label": "Lưng & hông", "value": "Solid Indian Rosewood" },
+        { "label": "Pickup", "value": "ES2" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "violin-thu-cong-cremona-44",
+      "sellerKey": "seller2",
+      "categoryKey": "nhac-cu-thu-cong",
+      "title": "Violin Thủ Công 4/4 Gỗ Vân Sam Châu Âu 10 Năm",
+      "description": "### Chế tác bởi nghệ nhân\nĐàn **Violin size 4/4** làm thủ công từ gỗ vân sam (Spruce) và gỗ phong (Maple) ủ tự nhiên trên 10 năm.\n\n- Sơn dầu thủ công màu hổ phách ấm\n- Kèm vĩ lông ngựa, nhựa thông và hộp chống sốc",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Kích cỡ", "value": "4/4 (Full size)" },
+        { "label": "Mặt trước", "value": "European Spruce" },
+        { "label": "Cần & lưng", "value": "Flamed Maple" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "fender-stratocaster-am-pro2",
+      "sellerKey": "seller3",
+      "categoryKey": "nhac-cu-thu-cong",
+      "title": "Guitar Điện Fender American Pro II Stratocaster",
+      "description": "### Biểu tượng nhạc Rock & Blues\n**Fender American Professional II Stratocaster** màu Olympic White, cần đàn Deep C mượt mà.\n\n- Pickup V-Mod II Single-Coil sắc nét\n- Tặng kèm hardcase đúc chính hãng Fender",
+      "condition": "LIKE_NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Fender (Mỹ)" },
+        { "label": "Màu sơn", "value": "Olympic White" },
+        { "label": "Cần đàn", "value": "Maple (Deep C)" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "xe-dap-co-peugeot-px10",
+      "sellerKey": "seller",
+      "categoryKey": "xe-co-phu-kien",
+      "title": "Xe Đạp Đua Cổ Peugeot PX-10 Pháp Thập Niên 1970",
+      "description": "### Đậm chất châu Âu\nChiếc **Peugeot PX-10** khung thép Reynolds 531 siêu nhẹ, giữ nguyên bộ group Simplex và yên da Brooks.\n\n- Đã bảo dưỡng ổ bi, dây phanh và săm lốp mới\n- Size khung 54 cm phù hợp người cao 1m70–1m80",
+      "condition": "USED",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Xuất xứ", "value": "Pháp" },
+        { "label": "Khung xe", "value": "Reynolds 531 Steel" },
+        { "label": "Size khung", "value": "54 cm" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "mu-bao-hiem-bell-bullitt-carbon",
+      "sellerKey": "seller3",
+      "categoryKey": "xe-co-phu-kien",
+      "title": "Mũ Bảo Hiểm Bell Bullitt Carbon Cafe Racer",
+      "description": "### An toàn & phong cách cổ điển\nMũ fullface **Bell Bullitt Carbon** vỏ sợi carbon siêu nhẹ kết hợp kính bubble chống trầy.\n\n- Nội thất da thật nâu có thể tháo giặt\n- Size L (58–59 cm), đạt chuẩn DOT/ECE",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Bell Helmets" },
+        { "label": "Chất liệu vỏ", "value": "Carbon Composite" },
+        { "label": "Size", "value": "L (58–59 cm)" }
+      ],
+      "appraisal": null
+    },
+    {
+      "key": "yen-da-brooks-b17-special",
+      "sellerKey": "seller",
+      "categoryKey": "xe-co-phu-kien",
+      "title": "Yên Xe Đạp Da Brooks B17 Special Đinh Đồng",
+      "description": "### Thủ công Anh Quốc\nYên xe đạp touring **Brooks B17 Special** làm từ da bò nguyên tấm tán đinh đồng thủ công.\n\n- Hàng mới nguyên hộp kèm cờ-lê căng da\n- Càng sử dụng da càng ôm dáng người đạp",
+      "condition": "NEW",
+      "status": "READY",
+      "images": [{ "url": "", "isPrimary": true }],
+      "specifications": [
+        { "label": "Thương hiệu", "value": "Brooks England" },
+        { "label": "Chất liệu", "value": "Da bò tự nhiên & ray thép" },
+        { "label": "Màu sắc", "value": "Honey Brown" }
+      ],
+      "appraisal": null
+    }
+  ],
+  "auctions": [
+    {
+      "key": "auc-rolex-datejust-36",
+      "productKey": "rolex-datejust-36-2021",
+      "startingPrice": "185000000",
+      "bidIncrement": "2000000",
+      "startOffsetMinutes": 5,
+      "durationMinutes": 360
+    },
+    {
+      "key": "auc-leica-m6-classic",
+      "productKey": "leica-m6-classic-1994",
+      "startingPrice": "68000000",
+      "bidIncrement": "1000000",
+      "startOffsetMinutes": 5,
+      "durationMinutes": 240
+    },
+    {
+      "key": "auc-sony-wh1000xm5",
+      "productKey": "sony-wh1000xm5-limited",
+      "startingPrice": "5500000",
+      "bidIncrement": "200000",
+      "startOffsetMinutes": 5,
+      "durationMinutes": 30
+    },
+    {
+      "key": "auc-nhan-sapphire-18k",
+      "productKey": "nhan-sapphire-xanh-18k",
+      "startingPrice": "32000000",
+      "bidIncrement": "500000",
+      "startOffsetMinutes": 5,
+      "durationMinutes": 90
+    },
+    {
+      "key": "auc-tranh-son-dau-pho-co",
+      "productKey": "tranh-son-dau-pho-co",
+      "startingPrice": "14000000",
+      "bidIncrement": "500000",
+      "startOffsetMinutes": 5,
+      "durationMinutes": 120
+    },
+    {
+      "key": "auc-binh-gom-chu-dau",
+      "productKey": "binh-gom-chu-dau-hoa-lam",
+      "startingPrice": "4200000",
+      "bidIncrement": "200000",
+      "startOffsetMinutes": 5,
+      "durationMinutes": 60
+    },
+    {
+      "key": "auc-chanel-classic-flap",
+      "productKey": "chanel-classic-flap-medium",
+      "startingPrice": "145000000",
+      "bidIncrement": "2000000",
+      "startOffsetMinutes": 5,
+      "durationMinutes": 180
+    },
+    {
+      "key": "auc-lego-millennium-falcon",
+      "productKey": "lego-millennium-falcon-ucs",
+      "startingPrice": "16500000",
+      "bidIncrement": "300000",
+      "startOffsetMinutes": 5,
+      "durationMinutes": 45
+    },
+    {
+      "key": "auc-omega-speedmaster",
+      "productKey": "omega-speedmaster-pro",
+      "startingPrice": "125000000",
+      "bidIncrement": "1500000",
+      "startOffsetMinutes": 30,
+      "durationMinutes": 360
+    },
+    {
+      "key": "auc-hasselblad-500cm",
+      "productKey": "hasselblad-500cm-80mm",
+      "startingPrice": "52000000",
+      "bidIncrement": "1000000",
+      "startOffsetMinutes": 30,
+      "durationMinutes": 240
+    },
+    {
+      "key": "auc-mcintosh-ma5300",
+      "productKey": "mcintosh-ma5300-amp",
+      "startingPrice": "98000000",
+      "bidIncrement": "1500000",
+      "startOffsetMinutes": 30,
+      "durationMinutes": 180
+    },
+    {
+      "key": "auc-hermes-kelly-28",
+      "productKey": "hermes-kelly-28-togo-black",
+      "startingPrice": "250000000",
+      "bidIncrement": "5000000",
+      "startOffsetMinutes": 30,
+      "durationMinutes": 360
+    },
+    {
+      "key": "auc-guitar-taylor-814ce",
+      "productKey": "guitar-taylor-814ce-dlx",
+      "startingPrice": "64000000",
+      "bidIncrement": "1000000",
+      "startOffsetMinutes": 30,
+      "durationMinutes": 120
+    },
+    {
+      "key": "auc-mu-bell-bullitt",
+      "productKey": "mu-bao-hiem-bell-bullitt-carbon",
+      "startingPrice": "9500000",
+      "bidIncrement": "250000",
+      "startOffsetMinutes": 30,
+      "durationMinutes": 60
+    },
+    {
+      "key": "auc-yen-brooks-b17",
+      "productKey": "yen-da-brooks-b17-special",
+      "startingPrice": "2800000",
+      "bidIncrement": "100000",
+      "startOffsetMinutes": 30,
+      "durationMinutes": 45
+    }
+  ]
+}
