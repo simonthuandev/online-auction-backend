@@ -60,6 +60,19 @@ export class ServiceHandlers implements OnModuleInit {
       this.consumer.handleOrderCompleted(tx, event),
     );
     this.events.register(
+      'seller.application.updated',
+      async (tx, event, prepared) =>
+        this.consumer.handleSellerApplicationUpdated(
+          tx,
+          event,
+          prepared as string[] | undefined,
+        ),
+      {
+        prepare: async (event) =>
+          this.consumer.prepareSellerApplicationUpdated(event),
+      },
+    );
+    this.events.register(
       'fraud.flagged',
       async (tx, event, prepared) =>
         this.consumer.handleFraudFlagged(

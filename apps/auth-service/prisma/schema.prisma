@@ -19,6 +19,12 @@ enum AuthProvider {
   GOOGLE
 }
 
+enum SellerApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model User {
   id String @id @default(uuid())
   email String @unique
@@ -31,8 +37,48 @@ model User {
   isActive Boolean @default(true)
   isEmailVerified Boolean @default(false)
   refreshTokens RefreshToken[]
+  sellerApplications SellerApplication[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model SellerApplication {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status SellerApplicationStatus @default(PENDING)
+  shopName String
+  businessDescription String
+  phone String
+  address String
+  businessLicenseUrl String
+  adminNote String?
+  rejectionReason String?
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model OutboxEvent {
+  id String @id
+  aggregateId String
+  aggregateVersion Int
+  exchange String
+  routingKey String
+  envelope Json
+  status String @default("PENDING")
+  attempts Int @default(0)
+  availableAt DateTime @default(now())
+  leaseUntil DateTime?
+  leaseOwner String?
+  lastError String?
+  createdAt DateTime @default(now())
+  sentAt DateTime?
+  @@unique([aggregateId, aggregateVersion])
+  @@index([status, availableAt])
 }
 
 model RefreshToken {

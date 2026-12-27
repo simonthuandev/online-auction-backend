@@ -20,6 +20,10 @@ export type OrderCompletedEvent = Extract<
   IntegrationEvent,
   { eventName: 'order.completed' }
 >;
+export type SellerApplicationUpdatedEvent = Extract<
+  IntegrationEvent,
+  { eventName: 'seller.application.updated' }
+>;
 export type FraudFlaggedEvent = Extract<
   IntegrationEvent,
   { eventName: 'fraud.flagged' }
@@ -367,6 +371,108 @@ export function buildNotificationsFromOrderCompleted(
       title: 'Đơn hàng đã hoàn tất',
       message: `Đơn hàng "${productTitle}" đã được giao đến người mua và hoàn tất.`,
       metadata,
+    },
+  ];
+}
+
+/**
+ * Kiểm tra cấu trúc sự kiện seller.application.updated.
+ */
+export function validateSellerApplicationUpdatedEvent(
+  event: IntegrationEvent,
+): SellerApplicationUpdatedEvent {
+  if (!event || typeof event !== 'object') {
+    throw new PermanentMessageError('INVALID_EVENT: Event is missing');
+  }
+  if (event.eventName !== 'seller.application.updated') {
+    throw new PermanentMessageError(
+      `INVALID_EVENT_NAME: Expected seller.application.updated but got ${event.eventName}`,
+    );
+  }
+  const payload = (event as SellerApplicationUpdatedEvent).payload;
+  if (!payload || typeof payload !== 'object') {
+    throw new PermanentMessageError('INVALID_EVENT_PAYLOAD: Payload is missing');
+  }
+  const { applicationId, userId, shopName, status, updatedAt } = payload;
+  if (
+    !applicationId ||
+    !userId ||
+    !shopName ||
+    !updatedAt ||
+    (status !== 'PENDING' && status !== 'APPROVED' && status !== 'REJECTED')
+  ) {
+    throw new PermanentMessageError(
+      'INVALID_EVENT_PAYLOAD: Missing or invalid fields in seller.application.updated',
+    );
+  }
+  return event as SellerApplicationUpdatedEvent;
+}
+
+/**
+ * Hàm thuần tạo danh sách thông báo SELLER_APPLICATION_UPDATE:
+ * - PENDING -> gửi cho tất cả ADMIN đang hoạt động
+ * - APPROVED / REJECTED -> gửi cho chính userId nộp đơn
+ */
+export function buildNotificationsFromSellerApplicationUpdated(
+  event: IntegrationEvent,
+  adminUserIds: string[] = [],
+): NotificationDraft[] {
+  const validEvent = validateSellerApplicationUpdatedEvent(event);
+  const { applicationId, userId, shopName, status, rejectionReason } =
+    validEvent.payload;
+
+  if (status === 'PENDING') {
+    const uniqueAdminIds = [
+      ...new Set(
+        adminUserIds
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter((id) => id.length > 0),
+      ),
+    ];
+    return uniqueAdminIds.map((adminId) => ({
+      userId: adminId,
+      type: 'SELLER_APPLICATION_UPDATE',
+      title: 'Có đơn đăng ký Người bán mới',
+      message: `Cửa hàng "${shopName}" vừa gửi hồ sơ đăng ký trở thành Người bán cần xét duyệt.`,
+      metadata: {
+        applicationId,
+        status: 'PENDING',
+        shopName,
+      },
+    }));
+  }
+
+  if (status === 'APPROVED') {
+    return [
+      {
+        userId,
+        type: 'SELLER_APPLICATION_UPDATE',
+        title: 'Đơn đăng ký Người bán đã được duyệt',
+        message: `Chúc mừng! Hồ sơ cửa hàng "${shopName}" đã được duyệt. Tài khoản của bạn đã được nâng cấp lên quyền Người bán.`,
+        metadata: {
+          applicationId,
+          status: 'APPROVED',
+          shopName,
+        },
+      },
+    ];
+  }
+
+  return [
+    {
+      userId,
+      type: 'SELLER_APPLICATION_UPDATE',
+      title: 'Đơn đăng ký Người bán bị từ chối',
+      message: rejectionReason
+        ? `Hồ sơ cửa hàng "${shopName}" đã bị từ chối. Lý do: ${rejectionReason}`
+        : `Hồ sơ cửa hàng "${shopName}" đã bị từ chối.`,
+      metadata: {
+        applicationId,
+        status: 'REJECTED',
+        shopName,
+        ...(rejectionReason ? { rejectionReason } : {}),
+      },
     },
   ];
 }

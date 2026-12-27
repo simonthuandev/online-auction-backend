@@ -9,6 +9,7 @@ import {
   buildNotificationsFromAuctionEnded,
   buildNotificationsFromPaymentSucceeded,
   buildNotificationsFromOrderCompleted,
+  buildNotificationsFromSellerApplicationUpdated,
   buildNotificationsFromFraudFlagged,
 } from './notification-event.builder.js';
 
@@ -559,6 +560,88 @@ describe('notification-event.builder (Hàm thuần dựng thông báo từ event
         orderId,
         paymentId,
         paymentMethod: 'CARD',
+      });
+    });
+  });
+
+  describe('buildNotificationsFromSellerApplicationUpdated', () => {
+    const appId = randomUUID();
+    const userId = randomUUID();
+    const nowIso = '2026-12-28T02:00:00.000Z';
+
+    it('gửi thông báo PENDING cho các admin duy nhất', () => {
+      const drafts = buildNotificationsFromSellerApplicationUpdated(
+        {
+          eventId: randomUUID(),
+          eventName: 'seller.application.updated',
+          schemaVersion: 1,
+          occurredAt: nowIso,
+          producer: 'auth',
+          aggregateId: appId,
+          aggregateVersion: 1,
+          correlationId: randomUUID(),
+          payload: {
+            applicationId: appId,
+            userId,
+            shopName: 'Lan Anh Luxury',
+            status: 'PENDING',
+            rejectionReason: null,
+            updatedAt: nowIso,
+          },
+        },
+        ['admin-1', 'admin-1', 'admin-2'],
+      );
+      expect(drafts).toHaveLength(2);
+      expect(drafts.map((d) => d.userId)).toEqual(['admin-1', 'admin-2']);
+      expect(drafts[0].type).toBe('SELLER_APPLICATION_UPDATE');
+    });
+
+    it('gửi thông báo APPROVED và REJECTED cho người nộp đơn', () => {
+      const approved = buildNotificationsFromSellerApplicationUpdated({
+        eventId: randomUUID(),
+        eventName: 'seller.application.updated',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'auth',
+        aggregateId: appId,
+        aggregateVersion: 2,
+        correlationId: randomUUID(),
+        payload: {
+          applicationId: appId,
+          userId,
+          shopName: 'Lan Anh Luxury',
+          status: 'APPROVED',
+          rejectionReason: null,
+          updatedAt: nowIso,
+        },
+      });
+      expect(approved).toHaveLength(1);
+      expect(approved[0].userId).toBe(userId);
+      expect(approved[0].metadata).toMatchObject({ status: 'APPROVED' });
+
+      const rejected = buildNotificationsFromSellerApplicationUpdated({
+        eventId: randomUUID(),
+        eventName: 'seller.application.updated',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'auth',
+        aggregateId: appId,
+        aggregateVersion: 2,
+        correlationId: randomUUID(),
+        payload: {
+          applicationId: appId,
+          userId,
+          shopName: 'Lan Anh Luxury',
+          status: 'REJECTED',
+          rejectionReason: 'Ảnh GPKD mờ',
+          updatedAt: nowIso,
+        },
+      });
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].message).toContain('Ảnh GPKD mờ');
+      expect(rejected[0].metadata).toMatchObject({
+        status: 'REJECTED',
+        rejectionReason: 'Ảnh GPKD mờ',
       });
     });
   });

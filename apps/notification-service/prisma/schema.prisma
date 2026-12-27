@@ -15,6 +15,7 @@ enum NotificationType {
   PAYMENT_SUCCESS
   FRAUD_ALERT
   ORDER_COMPLETED
+  SELLER_APPLICATION_UPDATE
 }
 
 model Notification {

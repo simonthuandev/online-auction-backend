@@ -11,7 +11,9 @@ import {
   buildNotificationsFromAuctionEnded,
   buildNotificationsFromPaymentSucceeded,
   buildNotificationsFromOrderCompleted,
+  buildNotificationsFromSellerApplicationUpdated,
   buildNotificationsFromFraudFlagged,
+  validateSellerApplicationUpdatedEvent,
   validateFraudFlaggedEvent,
   type NotificationDraft,
 } from './notification-event.builder.js';
@@ -89,6 +91,45 @@ export class NotificationConsumer {
     event: IntegrationEvent,
   ): Promise<(() => void) | void> {
     const drafts = buildNotificationsFromOrderCompleted(event);
+    return this.persistAndDispatch(
+      tx,
+      event.eventId,
+      event.correlationId,
+      drafts,
+    );
+  }
+
+  /**
+   * Chuẩn bị danh sách admin nếu đơn đăng ký Seller ở trạng thái PENDING.
+   */
+  async prepareSellerApplicationUpdated(
+    event: IntegrationEvent,
+  ): Promise<string[]> {
+    const valid = validateSellerApplicationUpdatedEvent(event);
+    if (valid.payload.status !== 'PENDING') {
+      return [];
+    }
+    return this.fetchAdminRecipientIds(event.correlationId);
+  }
+
+  /**
+   * Xử lý sự kiện seller.application.updated.
+   */
+  async handleSellerApplicationUpdated(
+    tx: Transaction,
+    event: IntegrationEvent,
+    preloadedAdminIds?: string[],
+  ): Promise<(() => void) | void> {
+    const valid = validateSellerApplicationUpdatedEvent(event);
+    const adminIds =
+      valid.payload.status === 'PENDING'
+        ? (preloadedAdminIds ??
+          (await this.fetchAdminRecipientIds(event.correlationId)))
+        : [];
+    const drafts = buildNotificationsFromSellerApplicationUpdated(
+      valid,
+      adminIds,
+    );
     return this.persistAndDispatch(
       tx,
       event.eventId,

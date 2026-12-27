@@ -168,6 +168,26 @@ function buildSubjectAndDetails(notification: NotificationEmailPayload): {
         details,
       };
     }
+
+    case 'SELLER_APPLICATION_UPDATE': {
+      const details: EmailDetailRow[] = [];
+      const shopName = readStringField(metadata, 'shopName');
+      const status = readStringField(metadata, 'status');
+      const rejectionReason = readStringField(metadata, 'rejectionReason');
+      if (shopName) {
+        details.push({ label: 'Tên cửa hàng', value: shopName });
+      }
+      if (status) {
+        details.push({ label: 'Trạng thái hồ sơ', value: status });
+      }
+      if (rejectionReason) {
+        details.push({ label: 'Lý do từ chối', value: rejectionReason });
+      }
+      return {
+        subject: '[Online Auction] Cập nhật hồ sơ đăng ký Người bán',
+        details,
+      };
+    }
   }
 }
 

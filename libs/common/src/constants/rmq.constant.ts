@@ -1,10 +1,12 @@
 export const RMQ_EXCHANGES = {
+  AUTH: 'auth_exchange',
   AUCTION: 'auction_exchange',
   PAYMENT: 'payment_exchange',
   ORDER: 'order_exchange',
   AI: 'ai_exchange',
 } as const;
 export const RMQ_ROUTING_KEYS = {
+  SELLER_APPLICATION_UPDATED: 'seller.application.updated',
   AUCTION_STARTED: 'auction.started',
   BID_PLACED: 'bid.placed',
   AUCTION_ENDED: 'auction.ended',
@@ -37,6 +39,7 @@ export const RMQ_BINDINGS = [
       ['auction_exchange', 'auction.ended'],
       ['payment_exchange', 'payment.succeeded'],
       ['order_exchange', 'order.completed'],
+      ['auth_exchange', 'seller.application.updated'],
       ['ai_exchange', 'fraud.flagged'],
     ],
   },

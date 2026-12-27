@@ -11,6 +11,11 @@ import {
   GoogleOAuthService,
   type GoogleAuthInput,
 } from './auth/google-oauth.service.js';
+import {
+  SellerApplicationService,
+  type ReviewSellerApplicationInput,
+  type SubmitSellerApplicationInput,
+} from './seller-application/seller-application.service.js';
 
 /** Register service-owned business handlers here; infrastructure is already wired. */
 @Injectable()
@@ -21,6 +26,7 @@ export class ServiceHandlers implements OnModuleInit {
     private readonly users: UsersService,
     private readonly auth: AuthService,
     private readonly googleOAuth: GoogleOAuthService,
+    private readonly sellerApplications: SellerApplicationService,
   ) {}
 
   onModuleInit() {
@@ -176,6 +182,58 @@ export class ServiceHandlers implements OnModuleInit {
     this.http.register(
       'auth_get__internal_auth_notification_admin-recipients',
       async () => this.users.getActiveAdminRecipientIds(),
+    );
+
+    this.http.register(
+      'auth_post__api_seller-applications',
+      async (request: AuthRequest) => {
+        if (!request.principal) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        return this.sellerApplications.submitApplication(
+          request.principal,
+          request.body as SubmitSellerApplicationInput,
+          request.requestId,
+        );
+      },
+    );
+
+    this.http.register(
+      'auth_get__api_seller-applications_me',
+      async (request: AuthRequest) => {
+        if (!request.principal) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        return this.sellerApplications.getMyApplication(request.principal);
+      },
+    );
+
+    this.http.register(
+      'auth_get__api_admin_seller-applications',
+      async (request: AuthRequest) => {
+        if (!request.principal) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        return this.sellerApplications.listApplications(
+          request.principal,
+          request.query || {},
+        );
+      },
+    );
+
+    this.http.register(
+      'auth_patch__api_admin_seller-applications_id_review',
+      async (request: AuthRequest) => {
+        if (!request.principal) {
+          throw new UnauthorizedException('Unauthenticated');
+        }
+        return this.sellerApplications.reviewApplication(
+          String(request.params.id),
+          request.principal,
+          request.body as ReviewSellerApplicationInput,
+          request.requestId,
+        );
+      },
     );
   }
 }
