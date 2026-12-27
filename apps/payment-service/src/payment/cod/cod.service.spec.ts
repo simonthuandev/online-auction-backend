@@ -239,4 +239,37 @@ describe('CodService', () => {
             });
         });
     });
+
+    describe('confirmCodPaymentByOrderId', () => {
+        it('throws NotFoundException when order has no payment', async () => {
+            mockDb.query = vi.fn().mockResolvedValueOnce([]);
+            await expect(
+                service.confirmCodPaymentByOrderId(orderId, randomUUID()),
+            ).rejects.toBeInstanceOf(NotFoundException);
+        });
+
+        it('delegates to confirmCodPayment with resolved paymentId', async () => {
+            mockDb.query = vi.fn().mockResolvedValueOnce([{ id: paymentId }]);
+            const spy = vi.spyOn(service, 'confirmCodPayment').mockResolvedValueOnce({
+                id: paymentId,
+                orderId,
+                userId,
+                amount: '350000',
+                currency: 'VND',
+                status: 'SUCCESS',
+                paymentUrl: null,
+                paymentMethod: 'COD',
+                expiresAt: null,
+            });
+
+            const corrId = randomUUID();
+            const res = await service.confirmCodPaymentByOrderId(orderId, corrId);
+            expect(spy).toHaveBeenCalledWith(
+                paymentId,
+                expect.objectContaining({ sub: 'internal', role: 'ADMIN', type: 'access' }),
+                corrId,
+            );
+            expect(res.status).toBe('SUCCESS');
+        });
+    });
 });

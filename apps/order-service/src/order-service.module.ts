@@ -7,6 +7,7 @@ import { OrderConsumer } from './order/order.consumer.js';
 import { OrderQueryService } from './order/query/order-query.service.js';
 import { PaymentContextService } from './order/payment-context/payment-context.service.js';
 import { PaymentConsumer } from './order/payment/payment.consumer.js';
+import { OrderDeliveryService } from './order/delivery/order-delivery.service.js';
 
 @Module({
   providers: [
@@ -15,12 +16,14 @@ import { PaymentConsumer } from './order/payment/payment.consumer.js';
     OrderQueryService,
     PaymentContextService,
     PaymentConsumer,
+    OrderDeliveryService,
   ],
   exports: [
     OrderConsumer,
     OrderQueryService,
     PaymentContextService,
     PaymentConsumer,
+    OrderDeliveryService,
   ],
   imports: [
     PrismaModule,

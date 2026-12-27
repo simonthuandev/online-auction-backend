@@ -2,6 +2,9 @@ import { Injectable, BadGatewayException } from '@nestjs/common';
 import type {
   ProductReservation as Reservation,
   OrderPaymentContext as PaymentContext,
+  PaymentPayment,
+  PaymentDepositCheckResponse,
+  AuctionAuctionDepositContext,
   AuthUserContact as UserContact,
   AuthAdminNotificationRecipients,
 } from '../contracts/http.generated.js';
@@ -9,7 +12,7 @@ import type {
 export class InternalHttp {
   async request<T>(
     url: string,
-    method: 'GET' | 'PUT',
+    method: 'GET' | 'PUT' | 'POST',
     key: string,
     correlationId: string,
     body?: unknown,
@@ -23,7 +26,7 @@ export class InternalHttp {
             'x-service-key': key,
             'x-correlation-id': correlationId,
           },
-          ...(method === 'PUT' && body !== undefined
+          ...((method === 'PUT' || method === 'POST') && body !== undefined
             ? { body: JSON.stringify(body) }
             : {}),
           signal: AbortSignal.timeout(3000),
@@ -73,6 +76,30 @@ export class InternalHttp {
       `${process.env.AUTH_SERVICE_URL}/internal/auth/notification/admin-recipients`,
       'GET',
       process.env.INTERNAL_NOTIFICATION_KEY!,
+      correlationId,
+    );
+  }
+  confirmOrderCodPayment(orderId: string, correlationId: string) {
+    return this.request<PaymentPayment>(
+      `${process.env.PAYMENT_SERVICE_URL || 'http://payment-service:3005'}/internal/payments/order/${encodeURIComponent(orderId)}/cod/confirm`,
+      'POST',
+      process.env.INTERNAL_PAYMENT_KEY!,
+      correlationId,
+    );
+  }
+  auctionDepositContext(auctionId: string, correlationId: string) {
+    return this.request<AuctionAuctionDepositContext>(
+      `${process.env.AUCTION_SERVICE_URL || 'http://auction-service:3003'}/internal/auctions/${encodeURIComponent(auctionId)}/deposit-context`,
+      'GET',
+      (process.env.INTERNAL_DEPOSIT_KEY || process.env.PLATFORM_ADMIN_KEY)!,
+      correlationId,
+    );
+  }
+  checkDeposit(auctionId: string, userId: string, correlationId: string) {
+    return this.request<PaymentDepositCheckResponse>(
+      `${process.env.PAYMENT_SERVICE_URL || 'http://payment-service:3005'}/internal/deposits/check?auctionId=${encodeURIComponent(auctionId)}&userId=${encodeURIComponent(userId)}`,
+      'GET',
+      process.env.INTERNAL_PAYMENT_KEY!,
       correlationId,
     );
   }

@@ -58,6 +58,17 @@
             "version": {
               "type": "integer",
               "minimum": 1
+            },
+            "endTime": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "extended": {
+              "type": "boolean"
+            },
+            "extensionCount": {
+              "type": "integer",
+              "minimum": 0
             }
           }
         },

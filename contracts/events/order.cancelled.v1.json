@@ -1,0 +1,65 @@
+{
+  "type": "object",
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventName": { "const": "order.cancelled" },
+    "schemaVersion": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "producer": { "const": "order" },
+    "aggregateId": { "type": "string", "format": "uuid" },
+    "aggregateVersion": { "type": "integer", "minimum": 1 },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "format": "uuid" },
+        "auctionId": { "type": "string", "format": "uuid" },
+        "productId": { "type": "string", "format": "uuid" },
+        "productTitle": { "type": "string" },
+        "buyerId": { "type": "string", "format": "uuid" },
+        "sellerId": { "type": "string", "format": "uuid" },
+        "totalAmount": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,15})$"
+        },
+        "currency": { "const": "VND" },
+        "reason": { "enum": ["PAYMENT_DEFAULT", "ADMIN_CANCELLED"] },
+        "note": { "type": ["string", "null"] },
+        "cancelledAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderId",
+        "auctionId",
+        "productId",
+        "productTitle",
+        "buyerId",
+        "sellerId",
+        "totalAmount",
+        "currency",
+        "reason",
+        "note",
+        "cancelledAt"
+      ],
+      "additionalProperties": false
+    },
+    "demo": {
+      "type": "object",
+      "properties": { "runId": { "type": "string", "format": "uuid" } },
+      "required": ["runId"],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "eventId",
+    "eventName",
+    "schemaVersion",
+    "occurredAt",
+    "producer",
+    "aggregateId",
+    "aggregateVersion",
+    "correlationId",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "$id": "https://auction.local/events/order.cancelled.v1"
+}

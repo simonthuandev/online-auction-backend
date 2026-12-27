@@ -16,6 +16,10 @@ import {
   formatDecimal,
   formatDate,
 } from '../query/auction-query.service.js';
+import {
+  calculateDepositAmount,
+  resolveTieredDepositRateBps,
+} from '../deposit/auction-deposit.domain.js';
 
 export interface CreateAuctionInput {
   productId: string;
@@ -23,6 +27,10 @@ export interface CreateAuctionInput {
   bidIncrement: string;
   startTime: string;
   endTime: string;
+  requireDeposit?: boolean;
+  softCloseWindowSeconds?: number;
+  softCloseExtendSeconds?: number;
+  maxExtensions?: number;
 }
 
 const UUID_REGEX =
@@ -38,6 +46,12 @@ interface AuctionRow {
   startingPrice: string;
   currentPrice: string;
   bidIncrement: string;
+  depositRateBps?: number;
+  depositAmount?: string;
+  softCloseWindowSeconds?: number;
+  softCloseExtendSeconds?: number;
+  extensionCount?: number;
+  maxExtensions?: number;
   currency: string;
   startTime: Date | string;
   endTime: Date | string;
@@ -84,7 +98,17 @@ export class AuctionCreateService {
           );
           const dbNow = new Date(timeRows[0]!.dbNow).getTime();
 
-          if (startDate.getTime() < dbNow - 5000) {
+          const minLeadSeconds = Math.max(
+            0,
+            Number(process.env.AUCTION_MIN_LEAD_TIME_SECONDS || 0) || 0,
+          );
+          if (minLeadSeconds > 0) {
+            if (startDate.getTime() < dbNow + minLeadSeconds * 1000) {
+              throw new BadRequestException(
+                `startTime must be at least ${minLeadSeconds} seconds after current time`,
+              );
+            }
+          } else if (startDate.getTime() < dbNow - 5000) {
             throw new BadRequestException(
               'startTime must be at or after current time (-5s tolerance)',
             );
@@ -95,74 +119,189 @@ export class AuctionCreateService {
           }
 
           const auctionId = randomUUID();
+          const requireDeposit = body.requireDeposit === true;
+          const depositRateBps = requireDeposit
+            ? resolveTieredDepositRateBps(BigInt(body.startingPrice))
+            : 0;
+          const depositAmount = requireDeposit
+            ? calculateDepositAmount(
+                BigInt(body.startingPrice),
+                depositRateBps,
+              ).toString()
+            : '0';
 
-          const rows = await tx.query<AuctionRow>(
-            `INSERT INTO "Auction" (
-              "id",
-              "productId",
-              "sellerId",
-              "productTitle",
-              "productThumbnail",
-              "startingPrice",
-              "currentPrice",
-              "bidIncrement",
-              "currency",
-              "startTime",
-              "endTime",
-              "status",
-              "version",
-              "initializationRequest",
-              "createdAt",
-              "updatedAt"
-            ) VALUES (
-              $1,
-              $2,
-              $3,
-              NULL,
-              NULL,
-              $4::numeric,
-              $4::numeric,
-              $5::numeric,
-              'VND',
-              $6::timestamp,
-              $7::timestamp,
-              'INITIALIZING',
-              0,
-              $8::jsonb,
-              timezone('UTC', now()),
-              timezone('UTC', now())
-            ) RETURNING
-              "id",
-              "productId",
-              "sellerId",
-              "productTitle",
-              "productThumbnail",
-              "startingPrice"::text,
-              "currentPrice"::text,
-              "bidIncrement"::text,
-              "currency",
-              "startTime",
-              "endTime",
-              "status",
-              "version",
-              "winnerId",
-              "finalPrice"::text`,
-            auctionId,
-            body.productId,
+          const softCloseWindowSeconds = body.softCloseWindowSeconds ?? 0;
+          const softCloseExtendSeconds =
+            body.softCloseExtendSeconds ??
+            (softCloseWindowSeconds > 0 ? softCloseWindowSeconds : 0);
+          const maxExtensions = body.maxExtensions ?? 10;
+          const hasV03Config =
+            requireDeposit ||
+            softCloseWindowSeconds > 0 ||
+            softCloseExtendSeconds > 0 ||
+            body.maxExtensions !== undefined;
+
+          const initRequestJson = JSON.stringify({
+            productId: body.productId,
             sellerId,
-            body.startingPrice,
-            body.bidIncrement,
-            startDate.toISOString(),
-            endDate.toISOString(),
-            JSON.stringify({
-              productId: body.productId,
-              sellerId,
-              startingPrice: body.startingPrice,
-              bidIncrement: body.bidIncrement,
-              startTime: body.startTime,
-              endTime: body.endTime,
-            }),
-          );
+            startingPrice: body.startingPrice,
+            bidIncrement: body.bidIncrement,
+            startTime: body.startTime,
+            endTime: body.endTime,
+            ...(requireDeposit ? { requireDeposit: true } : {}),
+            ...(softCloseWindowSeconds > 0
+              ? {
+                  softCloseWindowSeconds,
+                  softCloseExtendSeconds,
+                  maxExtensions,
+                }
+              : {}),
+          });
+
+          const rows = hasV03Config
+            ? await tx.query<AuctionRow>(
+                `INSERT INTO "Auction" (
+                  "id",
+                  "productId",
+                  "sellerId",
+                  "productTitle",
+                  "productThumbnail",
+                  "startingPrice",
+                  "currentPrice",
+                  "bidIncrement",
+                  "depositRateBps",
+                  "depositAmount",
+                  "softCloseWindowSeconds",
+                  "softCloseExtendSeconds",
+                  "extensionCount",
+                  "maxExtensions",
+                  "currency",
+                  "startTime",
+                  "endTime",
+                  "status",
+                  "version",
+                  "initializationRequest",
+                  "createdAt",
+                  "updatedAt"
+                ) VALUES (
+                  $1,
+                  $2,
+                  $3,
+                  NULL,
+                  NULL,
+                  $4::numeric,
+                  $4::numeric,
+                  $5::numeric,
+                  $6::int,
+                  $7::numeric,
+                  $8::int,
+                  $9::int,
+                  0,
+                  $10::int,
+                  'VND',
+                  $11::timestamp,
+                  $12::timestamp,
+                  'INITIALIZING',
+                  0,
+                  $13::jsonb,
+                  timezone('UTC', now()),
+                  timezone('UTC', now())
+                ) RETURNING
+                  "id",
+                  "productId",
+                  "sellerId",
+                  "productTitle",
+                  "productThumbnail",
+                  "startingPrice"::text,
+                  "currentPrice"::text,
+                  "bidIncrement"::text,
+                  "depositRateBps",
+                  "depositAmount"::text,
+                  "softCloseWindowSeconds",
+                  "softCloseExtendSeconds",
+                  "extensionCount",
+                  "maxExtensions",
+                  "currency",
+                  "startTime",
+                  "endTime",
+                  "status",
+                  "version",
+                  "winnerId",
+                  "finalPrice"::text`,
+                auctionId,
+                body.productId,
+                sellerId,
+                body.startingPrice,
+                body.bidIncrement,
+                depositRateBps,
+                depositAmount,
+                softCloseWindowSeconds,
+                softCloseExtendSeconds,
+                maxExtensions,
+                startDate.toISOString(),
+                endDate.toISOString(),
+                initRequestJson,
+              )
+            : await tx.query<AuctionRow>(
+                `INSERT INTO "Auction" (
+                  "id",
+                  "productId",
+                  "sellerId",
+                  "productTitle",
+                  "productThumbnail",
+                  "startingPrice",
+                  "currentPrice",
+                  "bidIncrement",
+                  "currency",
+                  "startTime",
+                  "endTime",
+                  "status",
+                  "version",
+                  "initializationRequest",
+                  "createdAt",
+                  "updatedAt"
+                ) VALUES (
+                  $1,
+                  $2,
+                  $3,
+                  NULL,
+                  NULL,
+                  $4::numeric,
+                  $4::numeric,
+                  $5::numeric,
+                  'VND',
+                  $6::timestamp,
+                  $7::timestamp,
+                  'INITIALIZING',
+                  0,
+                  $8::jsonb,
+                  timezone('UTC', now()),
+                  timezone('UTC', now())
+                ) RETURNING
+                  "id",
+                  "productId",
+                  "sellerId",
+                  "productTitle",
+                  "productThumbnail",
+                  "startingPrice"::text,
+                  "currentPrice"::text,
+                  "bidIncrement"::text,
+                  "currency",
+                  "startTime",
+                  "endTime",
+                  "status",
+                  "version",
+                  "winnerId",
+                  "finalPrice"::text`,
+                auctionId,
+                body.productId,
+                sellerId,
+                body.startingPrice,
+                body.bidIncrement,
+                startDate.toISOString(),
+                endDate.toISOString(),
+                initRequestJson,
+              );
 
           const row = rows[0]!;
           return {
@@ -174,6 +313,20 @@ export class AuctionCreateService {
             startingPrice: formatDecimal(row.startingPrice),
             currentPrice: formatDecimal(row.currentPrice),
             bidIncrement: formatDecimal(row.bidIncrement),
+            ...(hasV03Config
+              ? {
+                  depositRateBps: row.depositRateBps ?? depositRateBps,
+                  depositAmount: formatDecimal(
+                    row.depositAmount ?? depositAmount,
+                  ),
+                  softCloseWindowSeconds:
+                    row.softCloseWindowSeconds ?? softCloseWindowSeconds,
+                  softCloseExtendSeconds:
+                    row.softCloseExtendSeconds ?? softCloseExtendSeconds,
+                  extensionCount: row.extensionCount ?? 0,
+                  maxExtensions: row.maxExtensions ?? maxExtensions,
+                }
+              : {}),
             currency: 'VND',
             startTime: formatDate(row.startTime),
             endTime: formatDate(row.endTime),
@@ -239,6 +392,39 @@ export class AuctionCreateService {
 
     if (endDate.getTime() <= startDate.getTime()) {
       throw new BadRequestException('endTime must be after startTime');
+    }
+
+    if (
+      body.softCloseWindowSeconds !== undefined &&
+      (!Number.isInteger(body.softCloseWindowSeconds) ||
+        body.softCloseWindowSeconds < 0 ||
+        body.softCloseWindowSeconds > 600)
+    ) {
+      throw new BadRequestException(
+        'softCloseWindowSeconds must be an integer between 0 and 600',
+      );
+    }
+
+    if (
+      body.softCloseExtendSeconds !== undefined &&
+      (!Number.isInteger(body.softCloseExtendSeconds) ||
+        body.softCloseExtendSeconds < 0 ||
+        body.softCloseExtendSeconds > 600)
+    ) {
+      throw new BadRequestException(
+        'softCloseExtendSeconds must be an integer between 0 and 600',
+      );
+    }
+
+    if (
+      body.maxExtensions !== undefined &&
+      (!Number.isInteger(body.maxExtensions) ||
+        body.maxExtensions < 0 ||
+        body.maxExtensions > 50)
+    ) {
+      throw new BadRequestException(
+        'maxExtensions must be an integer between 0 and 50',
+      );
     }
   }
 }

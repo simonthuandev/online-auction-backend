@@ -7,9 +7,11 @@ import { AuctionQueryModule } from './auction/query/auction-query.module.js';
 import { AuctionCreateModule } from './auction/create/auction-create.module.js';
 import { AuctionLifecycleModule } from './auction/lifecycle/auction-lifecycle.module.js';
 import { AuctionBidModule } from './auction/bid/auction-bid.module.js';
+import { AuctionDepositService } from './auction/deposit/auction-deposit.service.js';
 @Module({
-  providers: [ServiceHandlers],
+  providers: [ServiceHandlers, AuctionDepositService],
   imports: [
+    PrismaModule,
     AuctionQueryModule,
     AuctionCreateModule,
     AuctionLifecycleModule,

@@ -128,6 +128,36 @@ function assertPositiveVnd(value, label) {
   return value;
 }
 
+function assertOptionalIntRange(value, min, max, defaultValue, label) {
+  if (value === undefined || value === null) return defaultValue;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${label} must be an integer between ${min} and ${max}`);
+  }
+  return value;
+}
+
+export function computeTieredDeposit(startingPriceStr, requireDeposit = false) {
+  if (!requireDeposit) {
+    return { depositRateBps: 0, depositAmount: '0' };
+  }
+  const price = BigInt(startingPriceStr);
+  let rateBps;
+  if (price < 10_000_000n) {
+    rateBps = 500;
+  } else if (price < 50_000_000n) {
+    rateBps = 1000;
+  } else if (price < 150_000_000n) {
+    rateBps = 1500;
+  } else {
+    rateBps = 2000;
+  }
+  const amount = (price * BigInt(rateBps) + 9999n) / 10000n;
+  return {
+    depositRateBps: rateBps,
+    depositAmount: amount.toString(),
+  };
+}
+
 export function normalizeImages(rawImages, contextLabel) {
   if (rawImages === undefined || rawImages === null) return [];
   if (!Array.isArray(rawImages)) {
@@ -462,6 +492,37 @@ export function parseAndValidateSeedData(rawJson) {
       throw new Error(`${label}.durationMinutes must be a positive number`);
     }
 
+    if (raw.requireDeposit !== undefined && typeof raw.requireDeposit !== 'boolean') {
+      throw new Error(`${label}.requireDeposit must be a boolean`);
+    }
+    const requireDeposit = raw.requireDeposit === true;
+    const { depositRateBps, depositAmount } = computeTieredDeposit(
+      startingPrice,
+      requireDeposit,
+    );
+
+    const softCloseWindowSeconds = assertOptionalIntRange(
+      raw.softCloseWindowSeconds,
+      0,
+      600,
+      0,
+      `${label}.softCloseWindowSeconds`,
+    );
+    const softCloseExtendSeconds = assertOptionalIntRange(
+      raw.softCloseExtendSeconds,
+      0,
+      600,
+      softCloseWindowSeconds > 0 ? softCloseWindowSeconds : 0,
+      `${label}.softCloseExtendSeconds`,
+    );
+    const maxExtensions = assertOptionalIntRange(
+      raw.maxExtensions,
+      0,
+      50,
+      10,
+      `${label}.maxExtensions`,
+    );
+
     const id = deterministicUuid('auction', key);
     product.effectiveStatus = 'RESERVED';
     product.auctionId = id;
@@ -479,6 +540,12 @@ export function parseAndValidateSeedData(rawJson) {
       productThumbnail: product.primaryImageUrl,
       startingPrice,
       bidIncrement,
+      requireDeposit,
+      depositRateBps,
+      depositAmount,
+      softCloseWindowSeconds,
+      softCloseExtendSeconds,
+      maxExtensions,
       startOffsetMinutes: raw.startOffsetMinutes,
       durationMinutes: raw.durationMinutes,
     };

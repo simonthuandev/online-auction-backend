@@ -26,6 +26,12 @@ model Auction {
   startingPrice Decimal @db.Decimal(18,2)
   currentPrice Decimal @db.Decimal(18,2)
   bidIncrement Decimal @db.Decimal(18,2)
+  depositRateBps Int @default(0)
+  depositAmount Decimal @default(0) @db.Decimal(18,2)
+  softCloseWindowSeconds Int @default(0)
+  softCloseExtendSeconds Int @default(0)
+  extensionCount Int @default(0)
+  maxExtensions Int @default(10)
   currency String @default("VND")
   startTime DateTime
   endTime DateTime
@@ -44,6 +50,19 @@ model Auction {
   @@index([categoryId, status])
   @@index([sellerId, createdAt])
   @@index([productId, createdAt])
+}
+
+model AuctionDepositPass {
+  id String @id @default(uuid())
+  auctionId String
+  userId String
+  depositId String
+  amount Decimal @db.Decimal(18,2)
+  status String @default("HELD")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([auctionId, userId])
+  @@index([userId])
 }
 
 model Bid {
@@ -82,6 +101,13 @@ model OutboxEvent {
   sentAt DateTime?
   @@unique([aggregateId, aggregateVersion])
   @@index([status, availableAt])
+}
+
+model ProcessedEvent {
+  consumerName String
+  eventId String
+  processedAt DateTime @default(now())
+  @@id([consumerName, eventId])
 }
 
 model IdempotencyRecord {

@@ -1,8 +1,16 @@
-import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleInit, Optional } from '@nestjs/common';
 import { HttpHandlers, EventHandlers } from '@app/common';
 import { PaymentService } from './payment/payment.service.js';
 import { CodService } from './payment/cod/cod.service.js';
 import { VnpayService } from './vnpay/vnpay.service.js';
+import {
+  SavedCardService,
+  type AddSavedCardInput,
+} from './card/saved-card.service.js';
+import {
+  DepositService,
+  type PayDepositInput,
+} from './deposit/deposit.service.js';
 
 function extractClientIp(request: {
   headers?: Record<string, unknown>;
@@ -27,6 +35,8 @@ export class ServiceHandlers implements OnModuleInit {
     private readonly paymentService: PaymentService,
     private readonly codService: CodService,
     private readonly vnpayService: VnpayService,
+    @Optional() private readonly savedCardService?: SavedCardService,
+    @Optional() private readonly depositService?: DepositService,
   ) {}
 
   onModuleInit() {
@@ -44,7 +54,8 @@ export class ServiceHandlers implements OnModuleInit {
       const correlationId = request.requestId;
       const body = request.body as {
         orderId: string;
-        paymentMethod: 'COD' | 'VNPAY';
+        paymentMethod: 'COD' | 'VNPAY' | 'CARD';
+        cardId?: string;
       };
       return this.paymentService.createPayment(
         body,
@@ -84,6 +95,19 @@ export class ServiceHandlers implements OnModuleInit {
       },
     );
 
+    // [POST] /internal/payments/order/{orderId}/cod/confirm
+    this.http.register(
+      'payment_post__internal_payments_order_orderId_cod_confirm',
+      async (request) => {
+        const orderId = String(request.params.orderId);
+        const correlationId = request.requestId;
+        return this.codService.confirmCodPaymentByOrderId(
+          orderId,
+          correlationId,
+        );
+      },
+    );
+
     // [GET] /api/admin/payments/cod
     this.http.register(
       'payment_get__api_admin_payments_cod',
@@ -116,5 +140,68 @@ export class ServiceHandlers implements OnModuleInit {
         );
       },
     );
+
+    if (this.savedCardService) {
+      const cardSvc = this.savedCardService;
+      this.http.register(
+        'payment_get__api_payment-methods_cards',
+        async (request) => cardSvc.listCards(request.principal!.sub),
+      );
+      this.http.register(
+        'payment_post__api_payment-methods_cards',
+        async (request) =>
+          cardSvc.addCard(
+            request.principal!.sub,
+            request.body as AddSavedCardInput,
+          ),
+      );
+      this.http.register(
+        'payment_delete__api_payment-methods_cards_id',
+        async (request) =>
+          cardSvc.deleteCard(
+            request.principal!.sub,
+            String(request.params.id),
+          ),
+      );
+    }
+
+    if (this.depositService) {
+      const depSvc = this.depositService;
+      this.http.register('payment_post__api_deposits', async (request) => {
+        const idempotencyKey = String(
+          request.headers['idempotency-key'] ||
+            request.headers['Idempotency-Key'] ||
+            '',
+        );
+        return depSvc.payDeposit(
+          request.principal!,
+          idempotencyKey,
+          request.body as PayDepositInput,
+          request.requestId,
+        );
+      });
+      this.http.register('payment_get__api_deposits_me', async (request) =>
+        depSvc.listMyDeposits(
+          request.principal!.sub,
+          (request.query || {}) as Record<string, unknown>,
+        ),
+      );
+      this.http.register(
+        'payment_get__internal_deposits_check',
+        async (request) =>
+          depSvc.checkDeposit(
+            typeof request.query.auctionId === 'string'
+              ? request.query.auctionId
+              : '',
+            typeof request.query.userId === 'string' ? request.query.userId : '',
+          ),
+      );
+      this.events.register('auction.ended', async (tx, event) =>
+        depSvc.handleAuctionEnded(tx, event),
+      );
+      this.events.register('order.cancelled', async (tx, event) =>
+        depSvc.handleOrderCancelled(tx, event),
+      );
+    }
   }
 }

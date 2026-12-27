@@ -18,6 +18,50 @@ enum PaymentStatus {
 enum PaymentMethod {
   COD
   VNPAY
+  CARD
+}
+
+enum DepositStatus {
+  HELD
+  APPLIED
+  REFUNDED
+  FORFEITED
+}
+
+model SavedCard {
+  id String @id @default(uuid())
+  userId String
+  cardBrand String
+  cardHolderName String
+  last4 String
+  expiryMonth Int
+  expiryYear Int
+  isDefault Boolean @default(false)
+  deposits AuctionDeposit[]
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+}
+
+model AuctionDeposit {
+  id String @id @default(uuid())
+  auctionId String
+  userId String
+  cardId String?
+  card SavedCard? @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  cardBrand String
+  cardLast4 String
+  amount Decimal @db.Decimal(18,2)
+  currency String @default("VND")
+  status DepositStatus @default(HELD)
+  providerReference String @unique
+  orderId String?
+  heldAt DateTime @default(now())
+  settledAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([auctionId, userId])
+  @@index([userId, createdAt])
+  @@index([auctionId, status])
 }
 
 model Payment {
@@ -76,6 +120,13 @@ model OutboxEvent {
   sentAt DateTime?
   @@unique([aggregateId, aggregateVersion])
   @@index([status, availableAt])
+}
+
+model ProcessedEvent {
+  consumerName String
+  eventId String
+  processedAt DateTime @default(now())
+  @@id([consumerName, eventId])
 }
 
 model IdempotencyRecord {

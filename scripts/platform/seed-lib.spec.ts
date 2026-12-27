@@ -180,12 +180,18 @@ describe('parseAndValidateSeedData', () => {
       '+30m': 7,
     });
 
-    // Duration range 30..360 minutes and BigInt-positive prices
+    // Duration range 30..360 minutes, BigInt-positive prices, 4-tier deposit & soft-close
     for (const auc of parsed.auctions) {
       expect(auc.durationMinutes).toBeGreaterThanOrEqual(30);
       expect(auc.durationMinutes).toBeLessThanOrEqual(360);
       expect(BigInt(auc.startingPrice)).toBeGreaterThan(0n);
       expect(BigInt(auc.bidIncrement)).toBeGreaterThan(0n);
+      expect(auc.requireDeposit).toBe(true);
+      expect([500, 1000, 1500, 2000]).toContain(auc.depositRateBps);
+      expect(BigInt(auc.depositAmount)).toBeGreaterThan(0n);
+      expect(auc.softCloseWindowSeconds).toBe(120);
+      expect(auc.softCloseExtendSeconds).toBe(120);
+      expect(auc.maxExtensions).toBe(10);
     }
 
     // All 3 sellers participate in auctions

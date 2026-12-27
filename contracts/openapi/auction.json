@@ -463,6 +463,24 @@
                   "endTime": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "requireDeposit": {
+                    "type": "boolean"
+                  },
+                  "softCloseWindowSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600
+                  },
+                  "softCloseExtendSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600
+                  },
+                  "maxExtensions": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 50
                   }
                 },
                 "required": [
@@ -1018,6 +1036,203 @@
           }
         ]
       }
+    },
+    "/api/auctions/{id}/deposit-status": {
+      "get": {
+        "operationId": "auction_get__api_auctions_id_deposit-status",
+        "x-backend-path": "/auctions/{id}/deposit-status",
+        "x-auth": "bearer",
+        "x-roles": [
+          "USER",
+          "SELLER"
+        ],
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAuctionDepositStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated; gateway rejection may have an empty body, inspect HTTP status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden; gateway rejection may have an empty body, inspect HTTP status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "FEATURE_NOT_IMPLEMENTED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/auctions/{id}/deposit-context": {
+      "get": {
+        "operationId": "auction_get__internal_auctions_id_deposit-context",
+        "x-backend-path": "/internal/auctions/{id}/deposit-context",
+        "x-auth": "internal",
+        "x-roles": [],
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "serviceKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuctionDepositContext"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated; gateway rejection may have an empty body, inspect HTTP status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden; gateway rejection may have an empty body, inspect HTTP status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "FEATURE_NOT_IMPLEMENTED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1199,6 +1414,34 @@
                 "type": "null"
               }
             ]
+          },
+          "depositRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          },
+          "depositAmount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,15})$",
+            "examples": [
+              "100000"
+            ]
+          },
+          "softCloseWindowSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "softCloseExtendSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "extensionCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxExtensions": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": [
@@ -1316,6 +1559,114 @@
           "page",
           "pageSize",
           "total"
+        ],
+        "additionalProperties": false
+      },
+      "MyAuctionDepositStatus": {
+        "type": "object",
+        "properties": {
+          "auctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "depositRequired": {
+            "type": "boolean"
+          },
+          "depositRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          },
+          "depositAmount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,15})$",
+            "examples": [
+              "100000"
+            ]
+          },
+          "hasDeposit": {
+            "type": "boolean"
+          },
+          "depositStatus": {
+            "anyOf": [
+              {
+                "enum": [
+                  "HELD",
+                  "APPLIED",
+                  "REFUNDED",
+                  "FORFEITED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "auctionId",
+          "depositRequired",
+          "depositRateBps",
+          "depositAmount",
+          "hasDeposit",
+          "depositStatus"
+        ],
+        "additionalProperties": false
+      },
+      "AuctionDepositContext": {
+        "type": "object",
+        "properties": {
+          "auctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "INITIALIZING",
+              "PENDING",
+              "ACTIVE",
+              "ENDED",
+              "CANCELLED"
+            ]
+          },
+          "startingPrice": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,15})$",
+            "examples": [
+              "100000"
+            ]
+          },
+          "depositRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          },
+          "depositAmount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,15})$",
+            "examples": [
+              "100000"
+            ]
+          },
+          "productTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "auctionId",
+          "sellerId",
+          "status",
+          "startingPrice",
+          "depositRateBps",
+          "depositAmount",
+          "productTitle"
         ],
         "additionalProperties": false
       }

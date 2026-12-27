@@ -122,6 +122,9 @@ export class ServiceHandlers implements OnModuleInit {
     this.events.register('auction.ended', async (tx, event) =>
       this.lifecycle.handleAuctionEnded(tx, event),
     );
+    this.events.register('order.cancelled', async (tx, event) =>
+      this.lifecycle.handleOrderCancelled(tx, event),
+    );
   }
 }
 

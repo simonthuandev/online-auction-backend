@@ -75,6 +75,38 @@ export class LifecycleConsumer {
     await this.repository.updateProductLifecycle(tx, decision);
   }
 
+  async handleOrderCancelled(
+    tx: Transaction,
+    event: IntegrationEvent,
+  ): Promise<void> {
+    if (event.eventName !== 'order.cancelled') {
+      throw new PermanentMessageError(
+        `INVALID_EVENT_NAME: Expected order.cancelled, got ${event.eventName}`,
+      );
+    }
+
+    const payload = event.payload;
+    if (!payload?.auctionId || payload.reason !== 'PAYMENT_DEFAULT') {
+      return;
+    }
+
+    const product = await this.repository.lockAndFindProductByAuctionId(
+      tx,
+      payload.auctionId,
+    );
+    if (!product || product.status !== 'SOLD') {
+      return;
+    }
+
+    await this.repository.updateProductLifecycle(tx, {
+      action: 'UPDATE',
+      productId: product.id,
+      status: 'READY',
+      lastAuctionVersion: product.lastAuctionVersion + 1,
+      clearReservation: true,
+    });
+  }
+
   private validateStartedEvent(
     event: unknown,
   ): asserts event is AuctionStartedEvent {

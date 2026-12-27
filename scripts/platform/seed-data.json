@@ -598,7 +598,11 @@
       "startingPrice": "185000000",
       "bidIncrement": "2000000",
       "startOffsetMinutes": 5,
-      "durationMinutes": 360
+      "durationMinutes": 360,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-leica-m6-classic",
@@ -606,7 +610,11 @@
       "startingPrice": "68000000",
       "bidIncrement": "1000000",
       "startOffsetMinutes": 5,
-      "durationMinutes": 240
+      "durationMinutes": 240,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-sony-wh1000xm5",
@@ -614,7 +622,11 @@
       "startingPrice": "5500000",
       "bidIncrement": "200000",
       "startOffsetMinutes": 5,
-      "durationMinutes": 30
+      "durationMinutes": 30,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-nhan-sapphire-18k",
@@ -622,7 +634,11 @@
       "startingPrice": "32000000",
       "bidIncrement": "500000",
       "startOffsetMinutes": 5,
-      "durationMinutes": 90
+      "durationMinutes": 90,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-tranh-son-dau-pho-co",
@@ -630,7 +646,11 @@
       "startingPrice": "14000000",
       "bidIncrement": "500000",
       "startOffsetMinutes": 5,
-      "durationMinutes": 120
+      "durationMinutes": 120,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-binh-gom-chu-dau",
@@ -638,7 +658,11 @@
       "startingPrice": "4200000",
       "bidIncrement": "200000",
       "startOffsetMinutes": 5,
-      "durationMinutes": 60
+      "durationMinutes": 60,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-chanel-classic-flap",
@@ -646,7 +670,11 @@
       "startingPrice": "145000000",
       "bidIncrement": "2000000",
       "startOffsetMinutes": 5,
-      "durationMinutes": 180
+      "durationMinutes": 180,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-lego-millennium-falcon",
@@ -654,7 +682,11 @@
       "startingPrice": "16500000",
       "bidIncrement": "300000",
       "startOffsetMinutes": 5,
-      "durationMinutes": 45
+      "durationMinutes": 45,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-omega-speedmaster",
@@ -662,7 +694,11 @@
       "startingPrice": "125000000",
       "bidIncrement": "1500000",
       "startOffsetMinutes": 30,
-      "durationMinutes": 360
+      "durationMinutes": 360,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-hasselblad-500cm",
@@ -670,7 +706,11 @@
       "startingPrice": "52000000",
       "bidIncrement": "1000000",
       "startOffsetMinutes": 30,
-      "durationMinutes": 240
+      "durationMinutes": 240,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-mcintosh-ma5300",
@@ -678,7 +718,11 @@
       "startingPrice": "98000000",
       "bidIncrement": "1500000",
       "startOffsetMinutes": 30,
-      "durationMinutes": 180
+      "durationMinutes": 180,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-hermes-kelly-28",
@@ -686,7 +730,11 @@
       "startingPrice": "250000000",
       "bidIncrement": "5000000",
       "startOffsetMinutes": 30,
-      "durationMinutes": 360
+      "durationMinutes": 360,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-guitar-taylor-814ce",
@@ -694,7 +742,11 @@
       "startingPrice": "64000000",
       "bidIncrement": "1000000",
       "startOffsetMinutes": 30,
-      "durationMinutes": 120
+      "durationMinutes": 120,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-mu-bell-bullitt",
@@ -702,7 +754,11 @@
       "startingPrice": "9500000",
       "bidIncrement": "250000",
       "startOffsetMinutes": 30,
-      "durationMinutes": 60
+      "durationMinutes": 60,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     },
     {
       "key": "auc-yen-brooks-b17",
@@ -710,7 +766,11 @@
       "startingPrice": "2800000",
       "bidIncrement": "100000",
       "startOffsetMinutes": 30,
-      "durationMinutes": 45
+      "durationMinutes": 45,
+      "requireDeposit": true,
+      "softCloseWindowSeconds": 120,
+      "softCloseExtendSeconds": 120,
+      "maxExtensions": 10
     }
   ]
 }

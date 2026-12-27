@@ -42,6 +42,9 @@ function formatPaymentMethod(method: string): string {
   if (method === 'COD') {
     return 'COD (Tiền mặt khi nhận hàng)';
   }
+  if (method === 'CARD') {
+    return 'Thẻ đã lưu';
+  }
   return method;
 }
 
@@ -143,6 +146,97 @@ function buildSubjectAndDetails(notification: NotificationEmailPayload): {
       }
       return {
         subject: '[Online Auction] Cảnh báo gian lận mới cần duyệt',
+        details,
+      };
+    }
+
+    case 'ORDER_COMPLETED': {
+      const details: EmailDetailRow[] = [];
+      const orderId = readStringField(metadata, 'orderId');
+      const paymentMethod = readStringField(metadata, 'paymentMethod');
+      if (orderId) {
+        details.push({ label: 'Mã đơn hàng', value: orderId });
+      }
+      if (paymentMethod) {
+        details.push({
+          label: 'Phương thức thanh toán',
+          value: formatPaymentMethod(paymentMethod),
+        });
+      }
+      return {
+        subject: '[Online Auction] Đơn hàng đã giao thành công & hoàn tất',
+        details,
+      };
+    }
+
+    case 'SELLER_APPLICATION_UPDATE': {
+      const details: EmailDetailRow[] = [];
+      const shopName = readStringField(metadata, 'shopName');
+      const status = readStringField(metadata, 'status');
+      const rejectionReason = readStringField(metadata, 'rejectionReason');
+      if (shopName) {
+        details.push({ label: 'Tên cửa hàng', value: shopName });
+      }
+      if (status) {
+        details.push({ label: 'Trạng thái hồ sơ', value: status });
+      }
+      if (rejectionReason) {
+        details.push({ label: 'Lý do từ chối', value: rejectionReason });
+      }
+      return {
+        subject: '[Online Auction] Cập nhật hồ sơ đăng ký Người bán',
+        details,
+      };
+    }
+
+    case 'DEPOSIT_HELD': {
+      const details: EmailDetailRow[] = [];
+      const amount = readStringField(metadata, 'amount');
+      const auctionId = readStringField(metadata, 'auctionId');
+      if (auctionId) {
+        details.push({ label: 'Mã phiên đấu giá', value: auctionId });
+      }
+      if (amount) {
+        details.push({ label: 'Số tiền tạm giữ', value: formatMoney(amount) });
+      }
+      return {
+        subject: '[Online Auction] Đã tạm giữ tiền đặt cọc',
+        details,
+      };
+    }
+
+    case 'DEPOSIT_REFUNDED': {
+      const details: EmailDetailRow[] = [];
+      const amount = readStringField(metadata, 'amount');
+      const auctionId = readStringField(metadata, 'auctionId');
+      if (auctionId) {
+        details.push({ label: 'Mã phiên đấu giá', value: auctionId });
+      }
+      if (amount) {
+        details.push({ label: 'Số tiền hoàn lại', value: formatMoney(amount) });
+      }
+      return {
+        subject: '[Online Auction] Đã hoàn lại tiền đặt cọc',
+        details,
+      };
+    }
+
+    case 'DEPOSIT_FORFEITED': {
+      const details: EmailDetailRow[] = [];
+      const amount = readStringField(metadata, 'amount');
+      const orderId = readStringField(metadata, 'orderId');
+      const reason = readStringField(metadata, 'reason');
+      if (orderId) {
+        details.push({ label: 'Mã đơn hàng', value: orderId });
+      }
+      if (amount) {
+        details.push({ label: 'Số tiền tịch thu', value: formatMoney(amount) });
+      }
+      if (reason) {
+        details.push({ label: 'Lý do', value: reason });
+      }
+      return {
+        subject: '[Online Auction] Thông báo tịch thu khoản đặt cọc',
         details,
       };
     }

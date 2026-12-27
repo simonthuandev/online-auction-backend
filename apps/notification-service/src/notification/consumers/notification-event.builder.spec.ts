@@ -8,6 +8,11 @@ import {
   buildNotificationsFromBidPlaced,
   buildNotificationsFromAuctionEnded,
   buildNotificationsFromPaymentSucceeded,
+  buildNotificationsFromOrderCompleted,
+  buildNotificationsFromSellerApplicationUpdated,
+  buildNotificationsFromDepositHeld,
+  buildNotificationsFromDepositRefunded,
+  buildNotificationsFromDepositForfeited,
   buildNotificationsFromFraudFlagged,
 } from './notification-event.builder.js';
 
@@ -479,6 +484,245 @@ describe('notification-event.builder (Hàm thuần dựng thông báo từ event
           ['admin-1'],
         ),
       ).toThrow(PermanentMessageError);
+    });
+  });
+
+  describe('buildNotificationsFromOrderCompleted', () => {
+    it('tạo 2 thông báo ORDER_COMPLETED cho cả buyer và seller', () => {
+      const orderId = randomUUID();
+      const auctionId = randomUUID();
+      const productId = randomUUID();
+      const buyerId = randomUUID();
+      const sellerId = randomUUID();
+      const nowIso = '2026-12-28T01:00:00.000Z';
+
+      const drafts = buildNotificationsFromOrderCompleted({
+        eventId: randomUUID(),
+        eventName: 'order.completed',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'order',
+        aggregateId: orderId,
+        aggregateVersion: 1,
+        correlationId: randomUUID(),
+        payload: {
+          orderId,
+          auctionId,
+          productId,
+          productTitle: 'Rolex Datejust 36',
+          buyerId,
+          sellerId,
+          totalAmount: '185000000',
+          currency: 'VND',
+          paymentMethod: 'CARD',
+          deliveredAt: nowIso,
+          completedAt: nowIso,
+        },
+      });
+
+      expect(drafts).toHaveLength(2);
+      expect(drafts[0]).toMatchObject({
+        userId: buyerId,
+        type: 'ORDER_COMPLETED',
+        metadata: { orderId, auctionId, productId, paymentMethod: 'CARD' },
+      });
+      expect(drafts[1]).toMatchObject({
+        userId: sellerId,
+        type: 'ORDER_COMPLETED',
+        metadata: { orderId, auctionId, productId, paymentMethod: 'CARD' },
+      });
+    });
+
+    it('hỗ trợ paymentMethod CARD cho payment.succeeded', () => {
+      const orderId = randomUUID();
+      const paymentId = randomUUID();
+      const userId = randomUUID();
+      const drafts = buildNotificationsFromPaymentSucceeded({
+        eventId: randomUUID(),
+        eventName: 'payment.succeeded',
+        schemaVersion: 1,
+        occurredAt: '2026-12-28T01:00:00.000Z',
+        producer: 'payment',
+        aggregateId: paymentId,
+        aggregateVersion: 1,
+        correlationId: randomUUID(),
+        payload: {
+          paymentId,
+          orderId,
+          userId,
+          amount: '1000000',
+          currency: 'VND',
+          paymentMethod: 'CARD',
+          transactionId: 'CARD-1234',
+          paidAt: '2026-12-28T01:00:00.000Z',
+        },
+      });
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0].type).toBe('PAYMENT_SUCCESS');
+      expect(drafts[0].metadata).toEqual({
+        orderId,
+        paymentId,
+        paymentMethod: 'CARD',
+      });
+    });
+  });
+
+  describe('buildNotificationsFromSellerApplicationUpdated', () => {
+    const appId = randomUUID();
+    const userId = randomUUID();
+    const nowIso = '2026-12-28T02:00:00.000Z';
+
+    it('gửi thông báo PENDING cho các admin duy nhất', () => {
+      const drafts = buildNotificationsFromSellerApplicationUpdated(
+        {
+          eventId: randomUUID(),
+          eventName: 'seller.application.updated',
+          schemaVersion: 1,
+          occurredAt: nowIso,
+          producer: 'auth',
+          aggregateId: appId,
+          aggregateVersion: 1,
+          correlationId: randomUUID(),
+          payload: {
+            applicationId: appId,
+            userId,
+            shopName: 'Lan Anh Luxury',
+            status: 'PENDING',
+            rejectionReason: null,
+            updatedAt: nowIso,
+          },
+        },
+        ['admin-1', 'admin-1', 'admin-2'],
+      );
+      expect(drafts).toHaveLength(2);
+      expect(drafts.map((d) => d.userId)).toEqual(['admin-1', 'admin-2']);
+      expect(drafts[0].type).toBe('SELLER_APPLICATION_UPDATE');
+    });
+
+    it('gửi thông báo APPROVED và REJECTED cho người nộp đơn', () => {
+      const approved = buildNotificationsFromSellerApplicationUpdated({
+        eventId: randomUUID(),
+        eventName: 'seller.application.updated',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'auth',
+        aggregateId: appId,
+        aggregateVersion: 2,
+        correlationId: randomUUID(),
+        payload: {
+          applicationId: appId,
+          userId,
+          shopName: 'Lan Anh Luxury',
+          status: 'APPROVED',
+          rejectionReason: null,
+          updatedAt: nowIso,
+        },
+      });
+      expect(approved).toHaveLength(1);
+      expect(approved[0].userId).toBe(userId);
+      expect(approved[0].metadata).toMatchObject({ status: 'APPROVED' });
+
+      const rejected = buildNotificationsFromSellerApplicationUpdated({
+        eventId: randomUUID(),
+        eventName: 'seller.application.updated',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'auth',
+        aggregateId: appId,
+        aggregateVersion: 2,
+        correlationId: randomUUID(),
+        payload: {
+          applicationId: appId,
+          userId,
+          shopName: 'Lan Anh Luxury',
+          status: 'REJECTED',
+          rejectionReason: 'Ảnh GPKD mờ',
+          updatedAt: nowIso,
+        },
+      });
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].message).toContain('Ảnh GPKD mờ');
+      expect(rejected[0].metadata).toMatchObject({
+        status: 'REJECTED',
+        rejectionReason: 'Ảnh GPKD mờ',
+      });
+    });
+  });
+
+  describe('deposit notifications', () => {
+    const depositId = randomUUID();
+    const auctionId = randomUUID();
+    const orderId = randomUUID();
+    const userId = randomUUID();
+    const nowIso = '2026-12-28T03:00:00.000Z';
+
+    it('builds DEPOSIT_HELD, DEPOSIT_REFUNDED, and DEPOSIT_FORFEITED drafts', () => {
+      const held = buildNotificationsFromDepositHeld({
+        eventId: randomUUID(),
+        eventName: 'deposit.held',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'payment',
+        aggregateId: depositId,
+        aggregateVersion: 1,
+        correlationId: randomUUID(),
+        payload: {
+          depositId,
+          auctionId,
+          userId,
+          amount: '1000000',
+          currency: 'VND',
+          cardBrand: 'VISA',
+          cardLast4: '4242',
+          heldAt: nowIso,
+        },
+      });
+      expect(held[0].type).toBe('DEPOSIT_HELD');
+
+      const refunded = buildNotificationsFromDepositRefunded({
+        eventId: randomUUID(),
+        eventName: 'deposit.refunded',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'payment',
+        aggregateId: depositId,
+        aggregateVersion: 2,
+        correlationId: randomUUID(),
+        payload: {
+          depositId,
+          auctionId,
+          userId,
+          amount: '1000000',
+          currency: 'VND',
+          cardBrand: 'VISA',
+          cardLast4: '4242',
+          settledAt: nowIso,
+        },
+      });
+      expect(refunded[0].type).toBe('DEPOSIT_REFUNDED');
+
+      const forfeited = buildNotificationsFromDepositForfeited({
+        eventId: randomUUID(),
+        eventName: 'deposit.forfeited',
+        schemaVersion: 1,
+        occurredAt: nowIso,
+        producer: 'payment',
+        aggregateId: depositId,
+        aggregateVersion: 3,
+        correlationId: randomUUID(),
+        payload: {
+          depositId,
+          auctionId,
+          orderId,
+          userId,
+          amount: '1000000',
+          currency: 'VND',
+          reason: 'Quá hạn 7 ngày',
+          settledAt: nowIso,
+        },
+      });
+      expect(forfeited[0].type).toBe('DEPOSIT_FORFEITED');
+      expect(forfeited[0].message).toContain('Quá hạn 7 ngày');
     });
   });
 });

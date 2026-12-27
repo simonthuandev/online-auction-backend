@@ -233,7 +233,7 @@ describe('contracts', () => {
           exchange === 'auction_exchange' && key === 'auction.ended',
       ),
     ).map((x) => x.queue);
-    expect(new Set(queues).size).toBe(3);
+    expect(new Set(queues).size).toBe(4);
   });
   it('defines validation, security and placeholder responses for every operation', () => {
     for (const service of [

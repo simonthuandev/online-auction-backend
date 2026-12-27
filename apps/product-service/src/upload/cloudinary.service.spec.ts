@@ -229,12 +229,17 @@ describe('CloudinaryService (Unit Tests)', () => {
       { sub: 'admin-1', role: 'ADMIN' },
       'avatar',
     );
+    const userKyc = await service.createUploadSignature(
+      { sub: 'user-1', role: 'USER' },
+      'kyc',
+    );
 
     expect(sellerProduct.folder).toBe('online-auction/products');
     expect(adminProduct.folder).toBe('online-auction/products');
     expect(userAvatar.folder).toBe('online-auction/avatars');
     expect(sellerAvatar.folder).toBe('online-auction/avatars');
     expect(adminAvatar.folder).toBe('online-auction/avatars');
+    expect(userKyc.folder).toBe('online-auction/kyc');
   });
 
   it.each([

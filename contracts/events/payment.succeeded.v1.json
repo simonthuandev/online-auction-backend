@@ -56,10 +56,11 @@
           "const": "VND"
         },
         "paymentMethod": {
-          "description": "COD after confirmed cash collection, or VNPAY after verified provider payment. Selecting a method alone is not payment success.",
+          "description": "COD after confirmed cash collection, VNPAY after verified provider payment, or CARD after saved-card charge.",
           "enum": [
             "COD",
-            "VNPAY"
+            "VNPAY",
+            "CARD"
           ]
         },
         "transactionId": {

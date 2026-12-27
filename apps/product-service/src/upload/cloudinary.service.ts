@@ -10,7 +10,7 @@ import {
 import type { Principal } from '@app/common';
 import { createHash } from 'node:crypto';
 
-export type CloudinaryUploadPurpose = 'product' | 'avatar';
+export type CloudinaryUploadPurpose = 'product' | 'avatar' | 'kyc';
 
 export interface CreateCloudinarySignatureInput {
   purpose: CloudinaryUploadPurpose;
@@ -46,7 +46,7 @@ export class CloudinaryService {
       throw new UnauthorizedException('Unauthenticated');
     }
 
-    if (purpose !== 'product' && purpose !== 'avatar') {
+    if (purpose !== 'product' && purpose !== 'avatar' && purpose !== 'kyc') {
       throw new BadRequestException('Invalid upload purpose');
     }
 
@@ -71,7 +71,9 @@ export class CloudinaryService {
     }
 
     const baseFolder = this.normalizeBaseFolder(process.env.CLOUDINARY_FOLDER);
-    const folder = `${baseFolder}/${purpose === 'avatar' ? 'avatars' : 'products'}`;
+    const subfolder =
+      purpose === 'avatar' ? 'avatars' : purpose === 'kyc' ? 'kyc' : 'products';
+    const folder = `${baseFolder}/${subfolder}`;
 
     await this.ensureFolder(cloudName, apiKey, apiSecret, folder);
 

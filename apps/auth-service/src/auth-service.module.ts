@@ -5,10 +5,12 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { UsersModule } from './users/users.module.js';
+import { SellerApplicationService } from './seller-application/seller-application.service.js';
 
 @Module({
-  providers: [ServiceHandlers],
+  providers: [ServiceHandlers, SellerApplicationService],
   imports: [
+    PrismaModule,
     PlatformModule.register(PrismaModule, {
       provide: PLATFORM_DB,
       inject: [PrismaService],

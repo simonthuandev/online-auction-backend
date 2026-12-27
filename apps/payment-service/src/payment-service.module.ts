@@ -7,10 +7,27 @@ import { PaymentService } from './payment/payment.service.js';
 import { VnpayGateway } from './payment/vnpay.gateway.js';
 import { CodService } from './payment/cod/cod.service.js';
 import { VnpayService } from './vnpay/vnpay.service.js';
+import { SavedCardService } from './card/saved-card.service.js';
+import { DepositService } from './deposit/deposit.service.js';
 
 @Module({
-  providers: [ServiceHandlers, PaymentService, VnpayGateway, CodService, VnpayService],
-  exports: [PaymentService, VnpayGateway, CodService, VnpayService],
+  providers: [
+    ServiceHandlers,
+    PaymentService,
+    VnpayGateway,
+    CodService,
+    VnpayService,
+    SavedCardService,
+    DepositService,
+  ],
+  exports: [
+    PaymentService,
+    VnpayGateway,
+    CodService,
+    VnpayService,
+    SavedCardService,
+    DepositService,
+  ],
   imports: [
     PrismaModule,
     PlatformModule.register(PrismaModule, {
