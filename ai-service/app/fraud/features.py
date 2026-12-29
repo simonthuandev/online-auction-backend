@@ -63,6 +63,37 @@ MIN_HISTORY_AUCTIONS_FOR_TENDENCY = 5
 MIN_PREFIX_BIDS_FOR_RATIO = 6
 MIN_HISTORY_AUCTIONS_FOR_WINNING = 10
 
+# Canonical non-null 8-feature schema for runtime ML inference & training (fraud-runtime-v2).
+# `successive_outbidding` is dropped because auction-service rejects consecutive leader bids.
+ML_SCHEMA_VERSION = "fraud-runtime-v2"
+ML_FEATURE_NAMES: tuple[str, ...] = (
+    "bidder_tendency",
+    "bidding_ratio",
+    "last_bidding",
+    "auction_bids",
+    "auction_starting_price",
+    "early_bidding",
+    "winning_ratio",
+    "auction_duration",
+)
+ML_FEATURE_UNITS: dict[str, str] = {
+    "bidder_tendency": "ratio_[0,1]",
+    "bidding_ratio": "ratio_[0,1]",
+    "last_bidding": "progress_ratio_[0,1]",
+    "auction_bids": "ratio_vs_category_peer_mean",
+    "auction_starting_price": "log1p_vnd",
+    "early_bidding": "progress_ratio_[0,1]",
+    "winning_ratio": "ratio_[0,1]",
+    "auction_duration": "hours",
+}
+ML_FEATURE_SCHEMA: dict[str, object] = {
+    "schema_version": ML_SCHEMA_VERSION,
+    "features": [
+        {"name": name, "unit": ML_FEATURE_UNITS[name]}
+        for name in ML_FEATURE_NAMES
+    ],
+}
+
 
 @dataclass(frozen=True)
 class FeatureCompatibilitySpec:
@@ -621,4 +652,121 @@ def extract_runtime_features(
         as_of=as_of_utc,
         excluded_future_bids=excluded_future_bids,
         excluded_future_history_auctions=excluded_future_history,
+    )
+
+
+def _compute_continuous_early_bidding(
+    *,
+    auction: AuctionMetadata,
+    bidder_id: str,
+    as_of_utc: datetime,
+    bids: Sequence[BidRecord],
+    cutoff_event_version: int | None,
+) -> float:
+    """Compute continuous first-bid progress in [0, 1] from the same bid prefix."""
+    if auction.start_time is None or auction.end_time is None:
+        return 0.0
+    start_time_utc = _to_utc(auction.start_time, field_name="auction.start_time")
+    end_time_utc = _to_utc(auction.end_time, field_name="auction.end_time")
+    duration_seconds = (end_time_utc - start_time_utc).total_seconds()
+    if duration_seconds <= 0.0:
+        return 0.0
+
+    first_bid_time: datetime | None = None
+    for bid, bid_time_utc in _deduplicate_bids(bids):
+        if bid.bidder_id != bidder_id:
+            continue
+        is_in_prefix = bid_time_utc < as_of_utc or (
+            bid_time_utc == as_of_utc
+            and (
+                cutoff_event_version is None
+                or bid.event_version is None
+                or bid.event_version <= cutoff_event_version
+            )
+        )
+        if is_in_prefix and (first_bid_time is None or bid_time_utc < first_bid_time):
+            first_bid_time = bid_time_utc
+
+    if first_bid_time is None:
+        return 0.0
+    return _clamp((first_bid_time - start_time_utc).total_seconds() / duration_seconds, 0.0, 1.0)
+
+
+def to_ml_ordered_vector(features: Mapping[str, float | None]) -> list[float]:
+    """Return the 8 canonical non-null ML features in ML_FEATURE_NAMES order."""
+    return [
+        float(features[name] if features[name] is not None else 0.0)
+        for name in ML_FEATURE_NAMES
+    ]
+
+
+def extract_ml_runtime_features(
+    *,
+    auction: AuctionMetadata,
+    bidder_id: str,
+    stage: ScoringStage,
+    as_of: datetime,
+    bids: Sequence[BidRecord],
+    bidder_history: Sequence[HistoricalAuctionRecord],
+    history_is_complete: bool = True,
+    category_peer_auctions: Sequence[HistoricalAuctionRecord] = (),
+    cutoff_event_version: int | None = None,
+) -> FeatureVectorResult:
+    """Extract the canonical non-null 8-feature vector shared by ML training and inference."""
+    base = extract_runtime_features(
+        auction=auction,
+        bidder_id=bidder_id,
+        stage=stage,
+        as_of=as_of,
+        bids=bids,
+        bidder_history=bidder_history,
+        history_is_complete=history_is_complete,
+        category_peer_auctions=category_peer_auctions,
+        cutoff_event_version=cutoff_event_version,
+    )
+    as_of_utc = base.as_of or _to_utc(as_of, field_name="as_of")
+    raw = base.features
+
+    starting_price_raw = raw.get("auction_starting_price")
+    duration_raw = raw.get("auction_duration")
+    auction_bids_raw = raw.get("auction_bids")
+
+    ml_features: dict[str, float | None] = {
+        "bidder_tendency": (
+            float(raw["bidder_tendency"]) if raw.get("bidder_tendency") is not None else 0.0
+        ),
+        "bidding_ratio": (
+            float(raw["bidding_ratio"]) if raw.get("bidding_ratio") is not None else 0.0
+        ),
+        "last_bidding": (
+            float(raw["last_bidding"]) if raw.get("last_bidding") is not None else 0.0
+        ),
+        "auction_bids": (
+            _clamp(float(auction_bids_raw), 0.0, 10.0) if auction_bids_raw is not None else 1.0
+        ),
+        "auction_starting_price": (
+            math.log1p(float(starting_price_raw)) if starting_price_raw is not None else 0.0
+        ),
+        "early_bidding": _compute_continuous_early_bidding(
+            auction=auction,
+            bidder_id=bidder_id,
+            as_of_utc=as_of_utc,
+            bids=bids,
+            cutoff_event_version=cutoff_event_version,
+        ),
+        "winning_ratio": (
+            float(raw["winning_ratio"]) if raw.get("winning_ratio") is not None else 0.0
+        ),
+        "auction_duration": float(duration_raw) / 3600.0 if duration_raw is not None else 0.0,
+    }
+
+    return FeatureVectorResult(
+        features=ml_features,
+        missing_features=(),
+        insufficient_data_reasons=base.insufficient_data_reasons,
+        support=base.support,
+        stage=base.stage,
+        as_of=base.as_of,
+        excluded_future_bids=base.excluded_future_bids,
+        excluded_future_history_auctions=base.excluded_future_history_auctions,
     )

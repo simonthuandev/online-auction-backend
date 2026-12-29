@@ -17,14 +17,20 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.fraud.features import FeatureVectorResult, extract_runtime_features
+from app.fraud.features import (
+    ML_SCHEMA_VERSION,
+    FeatureVectorResult,
+    extract_ml_runtime_features,
+    extract_runtime_features,
+)
 from app.fraud.models import FraudCase
 from app.fraud.realtime import (
     DEFAULT_RULE_CONFIG,
+    RULES_MODEL_VERSION,
     LoadedModelArtifact,
     RealtimeFraudScorer,
     RuleConfig,
-    load_compatible_artifact,
+    load_compatible_artifact_with_reason,
     score_features,
 )
 from app.fraud.reasons import SHAP_REASON_BY_FEATURE
@@ -127,27 +133,32 @@ class PostAuctionFraudScorer:
         model_threshold_override: float | None = None,
         schema_dir: Path | None = None,
     ) -> None:
-        resolved_artifact = (
-            artifact
-            if artifact is not None
-            else load_compatible_artifact(
+        if artifact is not None:
+            resolved_artifact: LoadedModelArtifact | None = artifact
+            fallback_reason: str | None = None
+        else:
+            resolved_artifact, fallback_reason = load_compatible_artifact_with_reason(
                 model_path,
                 card_path,
                 stage=POST_AUCTION_STAGE,
             )
-        )
         if resolved_artifact is not None and model_threshold_override is not None:
             resolved_artifact = replace(
                 resolved_artifact,
                 threshold=model_threshold_override,
             )
         self.artifact = resolved_artifact
+        self.last_fallback_reason = fallback_reason
         self.rule_config = rule_config
         self.enabled = enabled
         self.max_bidders = max_bidders
         self.shap_timeout_seconds = shap_timeout_seconds
         self.schema_dir = schema_dir
         self._realtime_scorer = RealtimeFraudScorer()
+
+    @property
+    def active_scorer(self) -> str:
+        return self.artifact.model_version if self.artifact is not None else RULES_MODEL_VERSION
 
     async def _load_bidder_ids(
         self,
@@ -353,13 +364,30 @@ class PostAuctionFraudScorer:
                 history_is_complete=True,
                 category_peer_auctions=category_peers,
             )
+            ml_feature_result = (
+                extract_ml_runtime_features(
+                    auction=auction_meta,
+                    bidder_id=str(bidder_id),
+                    stage=POST_AUCTION_STAGE,
+                    as_of=ended_at,
+                    bids=bids,
+                    bidder_history=bidder_history,
+                    history_is_complete=True,
+                    category_peer_auctions=category_peers,
+                )
+                if self.artifact is not None and self.artifact.schema_version == ML_SCHEMA_VERSION
+                else None
+            )
             decision = score_features(
                 feature_result,
                 self.artifact,
                 rule_config=self.rule_config,
+                ml_feature_result=ml_feature_result,
             )
+            if self.artifact is not None and decision.mode == "rules":
+                self.last_fallback_reason = "runtime_inference_fallback"
             reasons = await self._reasons_for_decision(
-                feature_result,
+                ml_feature_result if ml_feature_result is not None else feature_result,
                 decision.mode,
                 decision.flagged,
                 decision.score >= decision.threshold,

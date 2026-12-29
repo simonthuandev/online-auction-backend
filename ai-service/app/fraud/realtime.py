@@ -24,6 +24,9 @@ from app.fraud.features import (
     MIN_HISTORY_AUCTIONS_FOR_TENDENCY,
     MIN_HISTORY_AUCTIONS_FOR_WINNING,
     MIN_PREFIX_BIDS_FOR_RATIO,
+    ML_FEATURE_NAMES,
+    ML_FEATURE_UNITS,
+    ML_SCHEMA_VERSION,
     UCI_ID_COLUMNS,
     UCI_LABEL_COLUMN,
     AuctionMetadata,
@@ -31,6 +34,7 @@ from app.fraud.features import (
     FeatureVectorResult,
     HistoricalAuctionRecord,
     ScoringStage,
+    extract_ml_runtime_features,
     extract_runtime_features,
 )
 from app.fraud.models import FraudScore
@@ -86,6 +90,7 @@ class LoadedModelArtifact:
     handles_missing_values: bool
     estimator: Any
     shap_compatible: bool = False
+    schema_version: str = "legacy"
 
 
 @dataclass(frozen=True)
@@ -221,15 +226,56 @@ def _extract_feature_names(card: Mapping[str, Any]) -> tuple[str, ...] | None:
     return tuple(names)
 
 
-def load_compatible_artifact(
+def _validate_feature_schema(
+    card: Mapping[str, Any],
+) -> tuple[tuple[str, ...], str] | None:
+    schema = card.get("feature_schema")
+    if schema is None:
+        schema = card.get("featureSchema")
+    if schema is not None:
+        if not isinstance(schema, Mapping):
+            return None
+        if schema.get("schema_version") != ML_SCHEMA_VERSION:
+            return None
+        raw_features = schema.get("features")
+        if not isinstance(raw_features, list) or len(raw_features) != len(ML_FEATURE_NAMES):
+            return None
+        for idx, expected_name in enumerate(ML_FEATURE_NAMES):
+            entry = raw_features[idx]
+            if not isinstance(entry, Mapping):
+                return None
+            if entry.get("name") != expected_name:
+                return None
+            if entry.get("unit") != ML_FEATURE_UNITS[expected_name]:
+                return None
+        raw_names = card.get("featureNames")
+        if raw_names is None:
+            raw_names = card.get("feature_names")
+        if raw_names is not None and tuple(raw_names) != ML_FEATURE_NAMES:
+            return None
+        return ML_FEATURE_NAMES, ML_SCHEMA_VERSION
+
+    legacy_names = _extract_feature_names(card)
+    if legacy_names is None:
+        return None
+    return legacy_names, "legacy"
+
+
+def load_compatible_artifact_with_reason(
     model_path: Path | None,
     card_path: Path | None = None,
     *,
     stage: ScoringStage = "realtime",
-) -> LoadedModelArtifact | None:
-    """Load a lightweight joblib classifier only when its model card proves runtime parity."""
-    if model_path is None or not model_path.is_file():
-        return None
+) -> tuple[LoadedModelArtifact | None, str | None]:
+    """Load a lightweight joblib classifier and return (artifact, fallback_reason)."""
+    if model_path is None:
+        return None, "model_path_not_configured"
+    if not model_path.is_file():
+        logger.warning(
+            "fraud_artifact_rejected",
+            extra={"reason_type": "missing_model_file"},
+        )
+        return None, "missing_model_file"
 
     resolved_card = _resolve_model_card_path(model_path, card_path)
     if resolved_card is None:
@@ -237,32 +283,35 @@ def load_compatible_artifact(
             "fraud_artifact_rejected",
             extra={"reason_type": "missing_model_card"},
         )
-        return None
+        return None, "missing_model_card"
 
     try:
         card_data = json.loads(resolved_card.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
+        reason = type(error).__name__
         logger.warning(
             "fraud_artifact_rejected",
-            extra={"reason_type": type(error).__name__},
+            extra={"reason_type": reason},
         )
-        return None
+        return None, reason
 
     if not isinstance(card_data, Mapping):
         logger.warning(
             "fraud_artifact_rejected",
             extra={"reason_type": "invalid_model_card_format"},
         )
-        return None
+        return None, "invalid_model_card_format"
 
     if not _is_runtime_compatible(card_data):
         logger.warning(
             "fraud_artifact_rejected",
             extra={"reason_type": "incompatible_runtime_artifact"},
         )
-        return None
+        return None, "incompatible_runtime_artifact"
 
-    raw_version = card_data.get("modelVersion")
+    raw_version = card_data.get("model_id")
+    if raw_version is None:
+        raw_version = card_data.get("modelVersion")
     if raw_version is None:
         raw_version = card_data.get("model_version")
     if (
@@ -274,7 +323,7 @@ def load_compatible_artifact(
             "fraud_artifact_rejected",
             extra={"reason_type": "invalid_model_version"},
         )
-        return None
+        return None, "invalid_model_version"
     model_version = raw_version.strip()
 
     supported_stages = card_data.get("supportedStages")
@@ -286,15 +335,16 @@ def load_compatible_artifact(
                 "fraud_artifact_rejected",
                 extra={"reason_type": "unsupported_stage"},
             )
-            return None
+            return None, "unsupported_stage"
 
-    feature_names = _extract_feature_names(card_data)
-    if feature_names is None:
+    validated_schema = _validate_feature_schema(card_data)
+    if validated_schema is None:
         logger.warning(
             "fraud_artifact_rejected",
-            extra={"reason_type": "invalid_feature_names"},
+            extra={"reason_type": "feature_schema_mismatch"},
         )
-        return None
+        return None, "feature_schema_mismatch"
+    feature_names, schema_version = validated_schema
 
     threshold = _extract_threshold(card_data)
     if threshold is None:
@@ -302,7 +352,7 @@ def load_compatible_artifact(
             "fraud_artifact_rejected",
             extra={"reason_type": "invalid_threshold"},
         )
-        return None
+        return None, "invalid_threshold"
 
     raw_handles_missing = card_data.get("handlesMissingValues")
     if raw_handles_missing is None:
@@ -316,7 +366,7 @@ def load_compatible_artifact(
             "fraud_artifact_rejected",
             extra={"reason_type": "invalid_handles_missing_flag"},
         )
-        return None
+        return None, "invalid_handles_missing_flag"
 
     raw_shap_compatible = card_data.get("shap_compatible")
     if raw_shap_compatible is None:
@@ -330,32 +380,48 @@ def load_compatible_artifact(
             "fraud_artifact_rejected",
             extra={"reason_type": "invalid_shap_compatible_flag"},
         )
-        return None
+        return None, "invalid_shap_compatible_flag"
 
     try:
         estimator = joblib.load(model_path)
     except Exception as error:
+        reason = type(error).__name__
         logger.warning(
             "fraud_artifact_rejected",
-            extra={"reason_type": type(error).__name__},
+            extra={"reason_type": reason},
         )
-        return None
+        return None, reason
 
     if not callable(getattr(estimator, "predict_proba", None)):
         logger.warning(
             "fraud_artifact_rejected",
             extra={"reason_type": "missing_predict_proba"},
         )
-        return None
+        return None, "missing_predict_proba"
 
-    return LoadedModelArtifact(
-        model_version=model_version,
-        feature_names=feature_names,
-        threshold=threshold,
-        handles_missing_values=handles_missing,
-        estimator=estimator,
-        shap_compatible=shap_compatible,
+    return (
+        LoadedModelArtifact(
+            model_version=model_version,
+            feature_names=feature_names,
+            threshold=threshold,
+            handles_missing_values=handles_missing,
+            estimator=estimator,
+            shap_compatible=shap_compatible,
+            schema_version=schema_version,
+        ),
+        None,
     )
+
+
+def load_compatible_artifact(
+    model_path: Path | None,
+    card_path: Path | None = None,
+    *,
+    stage: ScoringStage = "realtime",
+) -> LoadedModelArtifact | None:
+    """Load a lightweight joblib classifier only when its model card proves runtime parity."""
+    artifact, _ = load_compatible_artifact_with_reason(model_path, card_path, stage=stage)
+    return artifact
 
 
 def score_features(
@@ -363,6 +429,7 @@ def score_features(
     artifact: LoadedModelArtifact | None = None,
     *,
     rule_config: RuleConfig | None = None,
+    ml_feature_result: FeatureVectorResult | None = None,
 ) -> RealtimeScoreDecision:
     """Combine D01 rules with an optional runtime-compatible model artifact."""
     rule_eval = evaluate_rules(feature_result, rule_config)
@@ -381,9 +448,15 @@ def score_features(
             scored_at=scored_at,
         )
 
+    source_features = (
+        ml_feature_result.features
+        if ml_feature_result is not None and artifact.schema_version == ML_SCHEMA_VERSION
+        else feature_result.features
+    )
+
     vector: list[float] = []
     for name in artifact.feature_names:
-        val = feature_result.features.get(name)
+        val = source_features.get(name)
         if val is None:
             if not artifact.handles_missing_values:
                 logger.warning(
@@ -394,7 +467,7 @@ def score_features(
                     score=rule_eval.score,
                     flagged=rule_eval.flagged,
                     reasons=rule_eval.reasons,
-                    features=dict(feature_result.features),
+                    features=dict(source_features),
                     model_version=RULES_MODEL_VERSION,
                     mode="rules",
                     threshold=resolved_rule_config.threshold,
@@ -490,9 +563,17 @@ class RealtimeFraudScorer:
         model_path: Path | None = None,
         card_path: Path | None = None,
     ) -> None:
-        self.artifact = (
-            artifact if artifact is not None else load_compatible_artifact(model_path, card_path)
-        )
+        if artifact is not None:
+            self.artifact: LoadedModelArtifact | None = artifact
+            self.last_fallback_reason: str | None = None
+        else:
+            loaded, reason = load_compatible_artifact_with_reason(model_path, card_path)
+            self.artifact = loaded
+            self.last_fallback_reason = reason
+
+    @property
+    def active_scorer(self) -> str:
+        return self.artifact.model_version if self.artifact is not None else RULES_MODEL_VERSION
 
     async def load_scoring_context(
         self,
@@ -759,7 +840,28 @@ class RealtimeFraudScorer:
             category_peer_auctions=category_peers,
             cutoff_event_version=event.aggregate_version,
         )
-        decision = score_features(feature_result, self.artifact)
+        ml_feature_result = (
+            extract_ml_runtime_features(
+                auction=auction_meta,
+                bidder_id=str(bidder_id),
+                stage=REALTIME_STAGE,
+                as_of=bid_time,
+                bids=bids,
+                bidder_history=bidder_history,
+                history_is_complete=True,
+                category_peer_auctions=category_peers,
+                cutoff_event_version=event.aggregate_version,
+            )
+            if self.artifact is not None and self.artifact.schema_version == ML_SCHEMA_VERSION
+            else None
+        )
+        decision = score_features(
+            feature_result,
+            self.artifact,
+            ml_feature_result=ml_feature_result,
+        )
+        if self.artifact is not None and decision.mode == "rules":
+            self.last_fallback_reason = "runtime_inference_fallback"
         persisted = await self.persist_fraud_score(
             session,
             source_event_id=source_event_id,
