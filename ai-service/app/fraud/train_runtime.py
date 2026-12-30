@@ -68,7 +68,11 @@ def _git_commit() -> str:
         return "unknown"
 
 
-def _compute_metrics(y_true: np.ndarray, y_prob: np.ndarray, threshold: float) -> EvalMetrics:
+def _compute_metrics(
+    y_true: np.ndarray[Any, Any],
+    y_prob: np.ndarray[Any, Any],
+    threshold: float,
+) -> EvalMetrics:
     y_pred = (y_prob >= threshold).astype(int)
     tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
     fpr = float(fp / (fp + tn)) if (fp + tn) > 0 else 0.0
@@ -88,8 +92,8 @@ def _compute_metrics(y_true: np.ndarray, y_prob: np.ndarray, threshold: float) -
 
 
 def _select_threshold_on_val(
-    y_val: np.ndarray,
-    val_prob: np.ndarray,
+    y_val: np.ndarray[Any, Any],
+    val_prob: np.ndarray[Any, Any],
     *,
     target_precision: float = 0.85,
 ) -> float:
@@ -119,7 +123,7 @@ def _hypothetical_precision(tpr: float, fpr: float, prevalence: float) -> float:
     return float((prevalence * tpr) / denom)
 
 
-def _rows_to_xy(rows: list[SimulatedMLRow]) -> tuple[np.ndarray, np.ndarray]:
+def _rows_to_xy(rows: list[SimulatedMLRow]) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
     x = np.asarray([to_ml_ordered_vector(r.ml_features) for r in rows], dtype=np.float64)
     y = np.asarray([r.is_shill for r in rows], dtype=np.int64)
     return x, y
@@ -153,7 +157,12 @@ def run_training(
 
     # Assert strict auction_id group isolation across splits
     split_auctions = {k: {r.auction_id for r in v} for k, v in by_split.items()}
-    for a, b in [("train", "val"), ("train", "test_seen"), ("train", "test_unseen"), ("val", "test_seen")]:
+    for a, b in [
+        ("train", "val"),
+        ("train", "test_seen"),
+        ("train", "test_unseen"),
+        ("val", "test_seen"),
+    ]:
         overlap = split_auctions[a] & split_auctions[b]
         if overlap:
             raise RuntimeError(f"Group leakage between {a} and {b}: {len(overlap)} auctions")
@@ -168,10 +177,19 @@ def run_training(
 
     candidates: dict[str, tuple[Any, bool]] = {
         "logistic_regression": (
-            Pipeline([
-                ("scaler", StandardScaler()),
-                ("clf", LogisticRegression(class_weight="balanced", max_iter=1000, random_state=seed)),
-            ]),
+            Pipeline(
+                [
+                    ("scaler", StandardScaler()),
+                    (
+                        "clf",
+                        LogisticRegression(
+                            class_weight="balanced",
+                            max_iter=1000,
+                            random_state=seed,
+                        ),
+                    ),
+                ]
+            ),
             False,
         ),
         "random_forest": (
@@ -217,59 +235,71 @@ def run_training(
         ("test_all", all_test_rows),
     ]:
         y_true = np.asarray([r.is_shill for r in split_rows], dtype=np.int64)
-        y_prob = np.asarray([evaluate_rules(r.rules_features_result).score for r in split_rows], dtype=np.float64)
+        y_prob = np.asarray(
+            [evaluate_rules(r.rules_features_result).score for r in split_rows],
+            dtype=np.float64,
+        )
         m = _compute_metrics(y_true, y_prob, threshold=2 / 3)
-        summary_rows.append({
-            "model": "rules-v1",
-            "split": split_name,
-            "threshold": round(2 / 3, 6),
-            "precision": round(m.precision, 6),
-            "recall": round(m.recall, 6),
-            "f1": round(m.f1, 6),
-            "pr_auc": round(m.pr_auc, 6),
-            "fpr": round(m.fpr, 6),
-            "brier": round(m.brier, 6),
-            "tp": m.tp,
-            "fp": m.fp,
-            "tn": m.tn,
-            "fn": m.fn,
-            "seed": seed,
-            "commit": commit_hash,
-        })
+        summary_rows.append(
+            {
+                "model": "rules-v1",
+                "split": split_name,
+                "threshold": round(2 / 3, 6),
+                "precision": round(m.precision, 6),
+                "recall": round(m.recall, 6),
+                "f1": round(m.f1, 6),
+                "pr_auc": round(m.pr_auc, 6),
+                "fpr": round(m.fpr, 6),
+                "brier": round(m.brier, 6),
+                "tp": m.tp,
+                "fp": m.fp,
+                "tn": m.tn,
+                "fn": m.fn,
+                "seed": seed,
+                "commit": commit_hash,
+            }
+        )
         if split_name == "test_all":
             for prev in (0.01, 0.02, 0.05):
-                baserate_rows.append({
-                    "model": "rules-v1",
-                    "prevalence": prev,
-                    "tpr": round(m.recall, 6),
-                    "fpr": round(m.fpr, 6),
-                    "expected_precision": round(_hypothetical_precision(m.recall, m.fpr, prev), 6),
-                })
+                baserate_rows.append(
+                    {
+                        "model": "rules-v1",
+                        "prevalence": prev,
+                        "tpr": round(m.recall, 6),
+                        "fpr": round(m.fpr, 6),
+                        "expected_precision": round(
+                            _hypothetical_precision(m.recall, m.fpr, prev), 6
+                        ),
+                    }
+                )
             for scen in sorted({r.scenario for r in split_rows}):
                 s_idx = [i for i, r in enumerate(split_rows) if r.scenario == scen]
                 s_true = y_true[s_idx]
                 s_pred = (y_prob[s_idx] >= (2 / 3)).astype(int)
                 flagged_rate = float(np.mean(s_pred))
-                scenario_rows.append({
-                    "model": "rules-v1",
-                    "scenario": scen,
-                    "count": len(s_idx),
-                    "is_shill": int(s_true[0]),
-                    "flagged_count": int(np.sum(s_pred)),
-                    "flagged_rate": round(flagged_rate, 6),
-                })
+                scenario_rows.append(
+                    {
+                        "model": "rules-v1",
+                        "scenario": scen,
+                        "count": len(s_idx),
+                        "is_shill": int(s_true[0]),
+                        "flagged_count": int(np.sum(s_pred)),
+                        "flagged_rate": round(flagged_rate, 6),
+                    }
+                )
 
     for name, (estimator, shap_ok) in candidates.items():
         estimator.fit(x_train, y_train)
         val_prob_raw = estimator.predict_proba(x_val)[:, 1]
-        # Check calibration with CalibratedClassifierCV (prefit/frozen on val? Note sklearn 1.6 uses FrozenEstimator or cv=3 on train)
+        # Check calibration with CalibratedClassifierCV (cv=3 on train).
         calibrator = CalibratedClassifierCV(estimator, method="sigmoid", cv=3)
         calibrator.fit(x_train, y_train)
         val_prob_cal = calibrator.predict_proba(x_val)[:, 1]
 
         brier_raw = float(brier_score_loss(y_val, val_prob_raw))
         brier_cal = float(brier_score_loss(y_val, val_prob_cal))
-        use_calibrated = brier_cal < brier_raw and not shap_ok  # Keep raw tree estimator for SHAP compatibility if Brier is close
+        # Keep raw tree estimator for SHAP compatibility when Brier is close.
+        use_calibrated = brier_cal < brier_raw and not shap_ok
         chosen_est = calibrator if use_calibrated else estimator
         val_prob = val_prob_cal if use_calibrated else val_prob_raw
 
@@ -292,44 +322,52 @@ def run_training(
         ]:
             probs = chosen_est.predict_proba(x_s)[:, 1]
             m = _compute_metrics(y_s, probs, threshold)
-            summary_rows.append({
-                "model": name,
-                "split": split_name,
-                "threshold": threshold,
-                "precision": round(m.precision, 6),
-                "recall": round(m.recall, 6),
-                "f1": round(m.f1, 6),
-                "pr_auc": round(m.pr_auc, 6),
-                "fpr": round(m.fpr, 6),
-                "brier": round(m.brier, 6),
-                "tp": m.tp,
-                "fp": m.fp,
-                "tn": m.tn,
-                "fn": m.fn,
-                "seed": seed,
-                "commit": commit_hash,
-            })
+            summary_rows.append(
+                {
+                    "model": name,
+                    "split": split_name,
+                    "threshold": threshold,
+                    "precision": round(m.precision, 6),
+                    "recall": round(m.recall, 6),
+                    "f1": round(m.f1, 6),
+                    "pr_auc": round(m.pr_auc, 6),
+                    "fpr": round(m.fpr, 6),
+                    "brier": round(m.brier, 6),
+                    "tp": m.tp,
+                    "fp": m.fp,
+                    "tn": m.tn,
+                    "fn": m.fn,
+                    "seed": seed,
+                    "commit": commit_hash,
+                }
+            )
             if split_name == "test_all":
                 for prev in (0.01, 0.02, 0.05):
-                    baserate_rows.append({
-                        "model": name,
-                        "prevalence": prev,
-                        "tpr": round(m.recall, 6),
-                        "fpr": round(m.fpr, 6),
-                        "expected_precision": round(_hypothetical_precision(m.recall, m.fpr, prev), 6),
-                    })
+                    baserate_rows.append(
+                        {
+                            "model": name,
+                            "prevalence": prev,
+                            "tpr": round(m.recall, 6),
+                            "fpr": round(m.fpr, 6),
+                            "expected_precision": round(
+                                _hypothetical_precision(m.recall, m.fpr, prev), 6
+                            ),
+                        }
+                    )
                 for scen in sorted({r.scenario for r in split_rows}):
                     s_idx = [i for i, r in enumerate(split_rows) if r.scenario == scen]
                     s_true = y_s[s_idx]
                     s_pred = (probs[s_idx] >= threshold).astype(int)
-                    scenario_rows.append({
-                        "model": name,
-                        "scenario": scen,
-                        "count": len(s_idx),
-                        "is_shill": int(s_true[0]),
-                        "flagged_count": int(np.sum(s_pred)),
-                        "flagged_rate": round(float(np.mean(s_pred)), 6),
-                    })
+                    scenario_rows.append(
+                        {
+                            "model": name,
+                            "scenario": scen,
+                            "count": len(s_idx),
+                            "is_shill": int(s_true[0]),
+                            "flagged_count": int(np.sum(s_pred)),
+                            "flagged_rate": round(float(np.mean(s_pred)), 6),
+                        }
+                    )
 
     # Write CSV reports
     def _write_csv(path: Path, data: list[dict[str, Any]]) -> None:

@@ -29,7 +29,7 @@ def run_feature_alignment_checks() -> list[tuple[str, list[float]]]:
     t0 = datetime(2026, 3, 1, 10, 0, 0, tzinfo=UTC)
     cases: list[tuple[str, list[float]]] = []
 
-    # Case 1: Classic solo shill (5/5 history with same seller, 0 wins, 3/4 bids, early bid at 10%, last at 80%, 4h)
+    # Case 1: Classic solo shill (5/5 history with same seller, 0 wins, 3/4 bids, early 10%, 4h)
     hist_1 = [
         HistoricalAuctionRecord(
             auction_id=f"h1-{i}",
@@ -71,8 +71,8 @@ def run_feature_alignment_checks() -> list[tuple[str, list[float]]]:
         stage="post_auction",
         as_of=t0 + timedelta(hours=4),
         bids=[
-            BidRecord("e1", "b1", t0 + timedelta(minutes=24)),   # 10%
-            BidRecord("e2", "b2", t0 + timedelta(minutes=96)),   # 40%
+            BidRecord("e1", "b1", t0 + timedelta(minutes=24)),  # 10%
+            BidRecord("e2", "b2", t0 + timedelta(minutes=96)),  # 40%
             BidRecord("e3", "b1", t0 + timedelta(minutes=144)),  # 60%
             BidRecord("e4", "b1", t0 + timedelta(minutes=192)),  # 80%
         ],
@@ -177,9 +177,9 @@ def run_feature_alignment_checks() -> list[tuple[str, list[float]]]:
         stage="realtime",
         as_of=t0 + timedelta(hours=2),
         bids=[
-            BidRecord("e1", "b4", t0 + timedelta(hours=1)),      # 25%
-            BidRecord("e2", "other", t0 + timedelta(hours=2)),   # 50%
-            BidRecord("e3", "b4", t0 + timedelta(hours=3)),      # excluded future!
+            BidRecord("e1", "b4", t0 + timedelta(hours=1)),  # 25%
+            BidRecord("e2", "other", t0 + timedelta(hours=2)),  # 50%
+            BidRecord("e3", "b4", t0 + timedelta(hours=3)),  # excluded future!
         ],
         bidder_history=[],
         category_peer_auctions=[],
@@ -239,7 +239,8 @@ def verify_and_activate(model_path: Path, card_path: Path) -> None:
     loaded, reason = load_compatible_artifact_with_reason(model_path, card_path)
     assert loaded is not None and reason is None, f"Reload failed: {reason}"
     assert loaded.schema_version == ML_SCHEMA_VERSION
-    print(f"VERIFIED_AND_ACTIVATED: {loaded.model_version} (cases={len(cases)}, probs={[round(float(p), 4) for p in probs]})")
+    rounded = [round(float(p), 4) for p in probs]
+    print(f"VERIFIED_AND_ACTIVATED: {loaded.model_version} (cases={len(cases)}, probs={rounded})")
 
 
 def main() -> None:

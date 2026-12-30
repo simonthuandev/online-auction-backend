@@ -9,6 +9,7 @@ from random import Random
 
 from app.fraud.features import (
     BidRecord,
+    FeatureVectorResult,
     HistoricalAuctionRecord,
     extract_ml_runtime_features,
     extract_runtime_features,
@@ -35,7 +36,7 @@ class SimulatedMLRow:
     scenario: str
     is_shill: int
     ml_features: dict[str, float]
-    rules_features_result: object
+    rules_features_result: FeatureVectorResult
 
 
 @dataclass(frozen=True)
@@ -173,7 +174,10 @@ def generate_ml_runtime_dataset(
             if b.bidder_id in shill_bidders:
                 row_scenario_map[(auc.auction_id, b.bidder_id)] = (1, shill_bidders[b.bidder_id])
             elif legit_tag_overrides and b.bidder_id in legit_tag_overrides:
-                row_scenario_map[(auc.auction_id, b.bidder_id)] = (0, legit_tag_overrides[b.bidder_id])
+                row_scenario_map[(auc.auction_id, b.bidder_id)] = (
+                    0,
+                    legit_tag_overrides[b.bidder_id],
+                )
             else:
                 row_scenario_map[(auc.auction_id, b.bidder_id)] = (0, "normal_legit")
 
@@ -190,7 +194,12 @@ def generate_ml_runtime_dataset(
                 duration_hours=4,
                 starting_price=_MIN_STARTING_PRICE_VND + rng.randrange(0, 8) * 100_000,
                 sequence=[
-                    (n1, 0.12), (n2, 0.28), (n3, 0.45), (n1, 0.62), (n4, 0.78), (n2, 0.91),
+                    (n1, 0.12),
+                    (n2, 0.28),
+                    (n3, 0.45),
+                    (n1, 0.62),
+                    (n4, 0.78),
+                    (n2, 0.91),
                 ],
                 split_tag="warmup",
                 shill_bidders={},
@@ -205,7 +214,9 @@ def generate_ml_runtime_dataset(
 
         # Group-level deterministic split: 60% train, 20% val, 20% test_seen
         mod = day % 5
-        split_tag: RuntimeSplit = "train" if mod in {0, 1, 2} else ("val" if mod == 3 else "test_seen")
+        split_tag: RuntimeSplit = (
+            "train" if mod in {0, 1, 2} else ("val" if mod == 3 else "test_seen")
+        )
 
         # 2a. Solo shill classic
         n1, n2, n3 = rng.sample(list(actors.normal_bidders), 3)
@@ -217,9 +228,14 @@ def generate_ml_runtime_dataset(
             duration_hours=dur,
             starting_price=_MIN_STARTING_PRICE_VND + rng.randrange(0, 10) * 100_000,
             sequence=[
-                (actors.solo_classic, 0.04), (n1, 0.16), (actors.solo_classic, 0.28),
-                (n2, 0.42), (actors.solo_classic, 0.56), (n1, 0.69),
-                (actors.solo_classic, 0.78), (n3, 0.93),
+                (actors.solo_classic, 0.04),
+                (n1, 0.16),
+                (actors.solo_classic, 0.28),
+                (n2, 0.42),
+                (actors.solo_classic, 0.56),
+                (n1, 0.69),
+                (actors.solo_classic, 0.78),
+                (n3, 0.93),
             ],
             split_tag=split_tag,
             shill_bidders={actors.solo_classic: "solo_shill_classic"},
@@ -235,9 +251,14 @@ def generate_ml_runtime_dataset(
             duration_hours=dur,
             starting_price=_MIN_STARTING_PRICE_VND + rng.randrange(1, 12) * 100_000,
             sequence=[
-                (n1, 0.15), (actors.solo_late_stop, 0.30), (n2, 0.42),
-                (actors.solo_late_stop, 0.52), (n1, 0.63), (actors.solo_late_stop, 0.74),
-                (n3, 0.89), (n2, 0.96),
+                (n1, 0.15),
+                (actors.solo_late_stop, 0.30),
+                (n2, 0.42),
+                (actors.solo_late_stop, 0.52),
+                (n1, 0.63),
+                (actors.solo_late_stop, 0.74),
+                (n3, 0.89),
+                (n2, 0.96),
             ],
             split_tag=split_tag,
             shill_bidders={actors.solo_late_stop: "solo_shill_late_stop"},
@@ -254,8 +275,12 @@ def generate_ml_runtime_dataset(
             duration_hours=dur,
             starting_price=_MIN_STARTING_PRICE_VND + rng.randrange(0, 8) * 150_000,
             sequence=[
-                (actors.solo_multi_seller, 0.07), (n1, 0.22), (actors.solo_multi_seller, 0.38),
-                (n2, 0.55), (actors.solo_multi_seller, 0.70), (n1, 0.90),
+                (actors.solo_multi_seller, 0.07),
+                (n1, 0.22),
+                (actors.solo_multi_seller, 0.38),
+                (n2, 0.55),
+                (actors.solo_multi_seller, 0.70),
+                (n1, 0.90),
             ],
             split_tag=split_tag,
             shill_bidders={actors.solo_multi_seller: "solo_shill_multi_seller"},
@@ -264,15 +289,21 @@ def generate_ml_runtime_dataset(
         # 2d. Adaptive shill (low bid share, spread across sellers, occasional win)
         n1, n2, n3 = rng.sample(list(actors.normal_bidders), 3)
         adaptive_seller = (
-            actors.seller_adaptive if day % 3 != 0 else actors.general_sellers[day % len(actors.general_sellers)]
+            actors.seller_adaptive
+            if day % 3 != 0
+            else actors.general_sellers[day % len(actors.general_sellers)]
         )
         adaptive_wins = day % 6 == 0
         seq_adaptive = (
             [(n1, 0.20), (n2, 0.45), (actors.adaptive_shill, 0.88)]
             if adaptive_wins
             else [
-                (n1, 0.14), (n2, 0.30), (actors.adaptive_shill, 0.44),
-                (n3, 0.60), (actors.adaptive_shill, 0.73), (n1, 0.92),
+                (n1, 0.14),
+                (n2, 0.30),
+                (actors.adaptive_shill, 0.44),
+                (n3, 0.60),
+                (actors.adaptive_shill, 0.73),
+                (n1, 0.92),
             ]
         )
         _add_auction(
@@ -281,7 +312,8 @@ def generate_ml_runtime_dataset(
             cat_idx=day % 3,
             auc_start=day_time + timedelta(hours=7),
             duration_hours=dur,
-            starting_price=_MIN_STARTING_PRICE_VND + (0 if adaptive_wins else rng.randrange(2, 10) * 100_000),
+            starting_price=_MIN_STARTING_PRICE_VND
+            + (0 if adaptive_wins else rng.randrange(2, 10) * 100_000),
             sequence=seq_adaptive,
             split_tag=split_tag,
             shill_bidders={actors.adaptive_shill: "adaptive_shill"},
@@ -289,9 +321,7 @@ def generate_ml_runtime_dataset(
 
         # 2e. Legitimate: busy auction
         bidders_busy = rng.sample(list(actors.normal_bidders), 6)
-        seq_busy = [
-            (bidders_busy[i % 6], 0.05 + i * 0.065) for i in range(14)
-        ]
+        seq_busy = [(bidders_busy[i % 6], 0.05 + i * 0.065) for i in range(14)]
         _add_auction(
             item_key=f"main-{day}-busy",
             seller_id=actors.general_sellers[day % len(actors.general_sellers)],
@@ -310,7 +340,11 @@ def generate_ml_runtime_dataset(
         n1, n2 = rng.sample(list(actors.normal_bidders), 2)
         _add_auction(
             item_key=f"main-{day}-legit-mix",
-            seller_id=actors.seller_niche if day % 2 == 0 else actors.general_sellers[(day + 1) % len(actors.general_sellers)],
+            seller_id=(
+                actors.seller_niche
+                if day % 2 == 0
+                else actors.general_sellers[(day + 1) % len(actors.general_sellers)]
+            ),
             cat_idx=(day + 2) % 3,
             auc_start=day_time + timedelta(hours=11),
             duration_hours=dur,
@@ -390,7 +424,10 @@ def generate_ml_runtime_dataset(
             duration_hours=dur,
             starting_price=_MIN_STARTING_PRICE_VND + rng.randrange(0, 10) * 100_000,
             sequence=[
-                (n1, 0.10), (n2, 0.35), (n3, 0.60), (n1, 0.88),
+                (n1, 0.10),
+                (n2, 0.35),
+                (n3, 0.60),
+                (n1, 0.88),
             ],
             split_tag="test_unseen",
             shill_bidders={},
@@ -461,7 +498,7 @@ def generate_ml_runtime_dataset(
                 )
             )
 
-    summary = {
+    summary: dict[str, object] = {
         "seed": seed,
         "total_auctions": len(auctions),
         "scored_rows": len(rows),

@@ -54,6 +54,10 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     AI_OUTBOX_ENABLED: 'true',
     AI_BOOTSTRAP_ENABLED: 'true',
     AI_ENRICHMENT_ENABLED: 'true',
+    AI_FRAUD_MODEL_PATH:
+      '/app/ai-service/models/random_forest-runtime-v2-45de826-s42.joblib',
+    AI_FRAUD_MODEL_CARD_PATH:
+      '/app/ai-service/models/random_forest-runtime-v2-45de826-s42.model_card.json',
   };
   const optionalEmptyKeys = [
     'VNPAY_TMN_CODE',
@@ -71,8 +75,6 @@ export function setup(envFile = process.env.PLATFORM_ENV_FILE || '.env') {
     'SMTP_HOST',
     'SMTP_USER',
     'SMTP_PASS',
-    'AI_FRAUD_MODEL_PATH',
-    'AI_FRAUD_MODEL_CARD_PATH',
   ];
   const merged = { ...defaults, ...entries };
   for (const [k, v] of Object.entries(defaults)) if (!merged[k]) merged[k] = v;

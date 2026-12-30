@@ -610,7 +610,9 @@ class RealtimeFraudScorer:
                 ),
                 starting_price_vnd=_decimal_to_positive_vnd(projection.starting_price),
                 start_time=_ensure_utc(projection.start_time),
-                end_time=_ensure_utc(projection.end_time),
+                end_time=_ensure_utc(
+                    projection.end_time if projection.end_time is not None else projection.ended_at
+                ),
             )
 
         bid_rows = (

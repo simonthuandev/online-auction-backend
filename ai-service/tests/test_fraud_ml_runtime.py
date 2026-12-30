@@ -41,9 +41,7 @@ from app.projections.models import AuctionProjection, BidProjection
 from tests.test_fraud_post_auction import _SyncBackedAsyncSession
 
 MODEL_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "models"
-    / "random_forest-runtime-v2-45de826-s42.joblib"
+    Path(__file__).resolve().parents[1] / "models" / "random_forest-runtime-v2-45de826-s42.joblib"
 )
 CARD_PATH = (
     Path(__file__).resolve().parents[1]

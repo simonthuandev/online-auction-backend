@@ -88,10 +88,7 @@ ML_FEATURE_UNITS: dict[str, str] = {
 }
 ML_FEATURE_SCHEMA: dict[str, object] = {
     "schema_version": ML_SCHEMA_VERSION,
-    "features": [
-        {"name": name, "unit": ML_FEATURE_UNITS[name]}
-        for name in ML_FEATURE_NAMES
-    ],
+    "features": [{"name": name, "unit": ML_FEATURE_UNITS[name]} for name in ML_FEATURE_NAMES],
 }
 
 
@@ -694,10 +691,11 @@ def _compute_continuous_early_bidding(
 
 def to_ml_ordered_vector(features: Mapping[str, float | None]) -> list[float]:
     """Return the 8 canonical non-null ML features in ML_FEATURE_NAMES order."""
-    return [
-        float(features[name] if features[name] is not None else 0.0)
-        for name in ML_FEATURE_NAMES
-    ]
+    out: list[float] = []
+    for name in ML_FEATURE_NAMES:
+        val = features.get(name)
+        out.append(float(val) if val is not None else 0.0)
+    return out
 
 
 def extract_ml_runtime_features(
@@ -727,20 +725,18 @@ def extract_ml_runtime_features(
     as_of_utc = base.as_of or _to_utc(as_of, field_name="as_of")
     raw = base.features
 
+    tendency_raw = raw.get("bidder_tendency")
+    bidding_ratio_raw = raw.get("bidding_ratio")
+    last_bidding_raw = raw.get("last_bidding")
+    winning_ratio_raw = raw.get("winning_ratio")
     starting_price_raw = raw.get("auction_starting_price")
     duration_raw = raw.get("auction_duration")
     auction_bids_raw = raw.get("auction_bids")
 
     ml_features: dict[str, float | None] = {
-        "bidder_tendency": (
-            float(raw["bidder_tendency"]) if raw.get("bidder_tendency") is not None else 0.0
-        ),
-        "bidding_ratio": (
-            float(raw["bidding_ratio"]) if raw.get("bidding_ratio") is not None else 0.0
-        ),
-        "last_bidding": (
-            float(raw["last_bidding"]) if raw.get("last_bidding") is not None else 0.0
-        ),
+        "bidder_tendency": float(tendency_raw) if tendency_raw is not None else 0.0,
+        "bidding_ratio": float(bidding_ratio_raw) if bidding_ratio_raw is not None else 0.0,
+        "last_bidding": float(last_bidding_raw) if last_bidding_raw is not None else 0.0,
         "auction_bids": (
             _clamp(float(auction_bids_raw), 0.0, 10.0) if auction_bids_raw is not None else 1.0
         ),
@@ -754,9 +750,7 @@ def extract_ml_runtime_features(
             bids=bids,
             cutoff_event_version=cutoff_event_version,
         ),
-        "winning_ratio": (
-            float(raw["winning_ratio"]) if raw.get("winning_ratio") is not None else 0.0
-        ),
+        "winning_ratio": float(winning_ratio_raw) if winning_ratio_raw is not None else 0.0,
         "auction_duration": float(duration_raw) / 3600.0 if duration_raw is not None else 0.0,
     }
 
