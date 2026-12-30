@@ -519,8 +519,8 @@ services:
       PRODUCT_SERVICE_URL: 'http://product-service:3002'
       AI_BOOTSTRAP_ENABLED: '${AI_BOOTSTRAP_ENABLED:-true}'
       AI_ENRICHMENT_ENABLED: '${AI_ENRICHMENT_ENABLED:-true}'
-      AI_FRAUD_MODEL_PATH: '${AI_FRAUD_MODEL_PATH:-}'
-      AI_FRAUD_MODEL_CARD_PATH: '${AI_FRAUD_MODEL_CARD_PATH:-}'
+      AI_FRAUD_MODEL_PATH: '${AI_FRAUD_MODEL_PATH:-/app/ai-service/models/random_forest-runtime-v2-45de826-s42.joblib}'
+      AI_FRAUD_MODEL_CARD_PATH: '${AI_FRAUD_MODEL_CARD_PATH:-/app/ai-service/models/random_forest-runtime-v2-45de826-s42.model_card.json}'
     volumes:
       - './.local/keys/public.pem:/run/keys/public.pem:ro'
     stop_grace_period: '15s'

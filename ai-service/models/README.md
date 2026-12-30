@@ -7,11 +7,11 @@ recommendation to use them in production.
 
 | Model version | Experiment | Artifact | Metadata / card | Runtime compatible | SHAP compatible | Runtime recommendation |
 | --- | --- | --- | --- | --- | --- | --- |
-| `rf-3e24ffb-f23a8d4e33c2` | E2 Random Forest | [`rf-3e24ffb-f23a8d4e33c2.joblib`](rf-3e24ffb-f23a8d4e33c2.joblib) | [`metadata`](rf-3e24ffb-f23a8d4e33c2.metadata.json) / [`card`](rf-3e24ffb-f23a8d4e33c2.model_card.md) | `false` | `true` | Do not use; runtime uses `rules-v1` |
-| `lgbm-3e24ffb-fa619d1d6b9f` | E3 LightGBM | [`lgbm-3e24ffb-fa619d1d6b9f.joblib`](lgbm-3e24ffb-fa619d1d6b9f.joblib) | [`metadata`](lgbm-3e24ffb-fa619d1d6b9f.metadata.json) / [`card`](lgbm-3e24ffb-fa619d1d6b9f.model_card.md) | `false` | `true` | Do not use; runtime uses `rules-v1` |
+| `random_forest-runtime-v2-45de826-s42` | Runtime v2 (8 features) | [`random_forest-runtime-v2-45de826-s42.joblib`](random_forest-runtime-v2-45de826-s42.joblib) | [`card`](random_forest-runtime-v2-45de826-s42.model_card.json) | `true` | `true` | **Active runtime model** (`fraud-runtime-v2` schema) |
+| `rf-3e24ffb-f23a8d4e33c2` | E2 Random Forest (UCI) | [`rf-3e24ffb-f23a8d4e33c2.joblib`](rf-3e24ffb-f23a8d4e33c2.joblib) | [`metadata`](rf-3e24ffb-f23a8d4e33c2.metadata.json) / [`card`](rf-3e24ffb-f23a8d4e33c2.model_card.md) | `false` | `true` | Do not use (UCI scale mismatch) |
+| `lgbm-3e24ffb-fa619d1d6b9f` | E3 LightGBM (UCI) | [`lgbm-3e24ffb-fa619d1d6b9f.joblib`](lgbm-3e24ffb-fa619d1d6b9f.joblib) | [`metadata`](lgbm-3e24ffb-fa619d1d6b9f.metadata.json) / [`card`](lgbm-3e24ffb-fa619d1d6b9f.model_card.md) | `false` | `true` | Do not use (UCI scale mismatch) |
 
-No current artifact is recommended for direct runtime inference. The current
-runtime is intentionally fail-closed to `rules-v1`.
+`random_forest-runtime-v2-45de826-s42` is the active runtime model verified against `fraud-runtime-v2` (`app.fraud.verify_runtime_model`). If the artifact is missing, incompatible, or fails inference, runtime fails closed to `rules-v1`.
 
 ## Selection rules
 

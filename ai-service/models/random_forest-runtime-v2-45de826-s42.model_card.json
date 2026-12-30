@@ -1,0 +1,82 @@
+{
+  "model_id": "random_forest-runtime-v2-45de826-s42",
+  "model_version": "random_forest-runtime-v2-45de826-s42",
+  "model_family": "random_forest",
+  "created_at": "2026-12-29T10:51:20.087796Z",
+  "git_commit": "45de826",
+  "seed": 42,
+  "training_data_hash": "7fe5489c4c96ee693d439fb724865cd3df842723df00c4f272e9a675d23c291e",
+  "feature_schema": {
+    "schema_version": "fraud-runtime-v2",
+    "features": [
+      {
+        "name": "bidder_tendency",
+        "unit": "ratio_[0,1]"
+      },
+      {
+        "name": "bidding_ratio",
+        "unit": "ratio_[0,1]"
+      },
+      {
+        "name": "last_bidding",
+        "unit": "progress_ratio_[0,1]"
+      },
+      {
+        "name": "auction_bids",
+        "unit": "ratio_vs_category_peer_mean"
+      },
+      {
+        "name": "auction_starting_price",
+        "unit": "log1p_vnd"
+      },
+      {
+        "name": "early_bidding",
+        "unit": "progress_ratio_[0,1]"
+      },
+      {
+        "name": "winning_ratio",
+        "unit": "ratio_[0,1]"
+      },
+      {
+        "name": "auction_duration",
+        "unit": "hours"
+      }
+    ]
+  },
+  "feature_names": [
+    "bidder_tendency",
+    "bidding_ratio",
+    "last_bidding",
+    "auction_bids",
+    "auction_starting_price",
+    "early_bidding",
+    "winning_ratio",
+    "auction_duration"
+  ],
+  "threshold": 0.550936,
+  "handles_missing_values": false,
+  "shap_compatible": true,
+  "supported_stages": [
+    "realtime",
+    "post_auction"
+  ],
+  "runtime_compatible": true,
+  "validation_metrics": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "pr_auc": 1.0,
+    "fpr": 0.0
+  },
+  "library_versions": {
+    "scikit_learn": "1.6.1",
+    "lightgbm": "4.6.0",
+    "joblib": "1.4.2",
+    "numpy": "2.2.4"
+  },
+  "simulation_summary": {
+    "seed": 42,
+    "total_auctions": 681,
+    "scored_rows": 2216
+  }
+}

@@ -9,6 +9,7 @@ from app.config import Settings, sqlalchemy_database_url
 from app.projections.bootstrap import BootstrapRunner
 from app.projections.enrichment import EnrichmentWorker
 from app.projections.rest_client import AuctionRestClient, ProductRestClient
+from app.projections.vectors import ProductVectorSyncWorker
 
 logger = logging.getLogger("ai_service")
 MaintenanceStatus = Literal["pending", "running", "ready", "degraded", "disabled"]
@@ -54,6 +55,10 @@ class ProjectionMaintenance:
             cache_ttl_seconds=settings.ai_category_cache_ttl_seconds,
             max_per_cycle=settings.ai_enrichment_max_per_cycle,
         )
+        self._vector_sync = ProductVectorSyncWorker(
+            self._session_factory,
+            self._product_client,
+        )
 
     async def start(self) -> None:
         if self.settings.ai_bootstrap_enabled:
@@ -96,6 +101,15 @@ class ProjectionMaintenance:
             self.enrichment_status = "degraded"
             raise
         self.enrichment_status = "ready"
+        try:
+            synced = await self._vector_sync.run_once()
+            if synced > 0:
+                logger.info("product_vectors_synced", extra={"count": synced})
+        except Exception as error:
+            logger.warning(
+                "product_vector_sync_failed",
+                extra={"reason_type": type(error).__name__},
+            )
         return count
 
     async def _loop(

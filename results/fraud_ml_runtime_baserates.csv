@@ -1,0 +1,13 @@
+model,prevalence,tpr,fpr,expected_precision
+rules-v1,0.01,0.469697,0.0,1.0
+rules-v1,0.02,0.469697,0.0,1.0
+rules-v1,0.05,0.469697,0.0,1.0
+logistic_regression,0.01,0.878788,0.0,1.0
+logistic_regression,0.02,0.878788,0.0,1.0
+logistic_regression,0.05,0.878788,0.0,1.0
+random_forest,0.01,0.924242,0.0,1.0
+random_forest,0.02,0.924242,0.0,1.0
+random_forest,0.05,0.924242,0.0,1.0
+lightgbm,0.01,0.727273,0.0,1.0
+lightgbm,0.02,0.727273,0.0,1.0
+lightgbm,0.05,0.727273,0.0,1.0

@@ -144,18 +144,27 @@ class AuctionRestClient(RestSourceClient):
 
 
 class ProductRestClient(RestSourceClient):
-    async def get_category(
+    async def get_product(
         self,
         product_id: UUID,
         *,
         correlation_id: UUID,
-    ) -> UUID:
+    ) -> dict[str, Any]:
         response = await self._request(
             f"/products/{product_id}",
             correlation_id=correlation_id,
         )
         if not isinstance(response, dict):
             raise SourceResponseError("product response is not an object")
+        return response
+
+    async def get_category(
+        self,
+        product_id: UUID,
+        *,
+        correlation_id: UUID,
+    ) -> UUID:
+        response = await self.get_product(product_id, correlation_id=correlation_id)
         category_id = response.get("categoryId")
         category = response.get("category")
         if category_id is None and isinstance(category, dict):
