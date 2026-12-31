@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import bcrypt from 'bcryptjs';
+import pg from 'pg';
 import { loadEnv } from './env.mjs';
 import {
   DEFAULT_SEED_DATA_PATH,
@@ -108,7 +109,10 @@ async function runClean(seedData, { productDb, auctionDb }, force) {
 
   let deletedAuctions = 0;
   let skippedAuctions = 0;
+  let deletedOutboxEvents = 0;
+  let deletedAiProjections = 0;
   const protectedProductIds = new Set();
+  const skippedAuctionIds = new Set();
 
   for (const auctionId of auctionIds) {
     const existing = await auctionDb.auction.findUnique({
@@ -126,6 +130,7 @@ async function runClean(seedData, { productDb, auctionDb }, force) {
       existing.status !== 'PENDING' || existing._count.bids > 0;
     if (hasActivity && !force) {
       skippedAuctions += 1;
+      skippedAuctionIds.add(auctionId);
       protectedProductIds.add(existing.productId);
       continue;
     }
@@ -134,9 +139,74 @@ async function runClean(seedData, { productDb, auctionDb }, force) {
       if (existing._count.bids > 0) {
         await tx.bid.deleteMany({ where: { auctionId } });
       }
+      const outboxRes = await tx.outboxEvent.deleteMany({
+        where: { aggregateId: auctionId },
+      });
+      deletedOutboxEvents += outboxRes.count;
       await tx.auction.delete({ where: { id: auctionId } });
     });
     deletedAuctions += 1;
+  }
+
+  // Also sweep any orphan OutboxEvent rows left behind from prior --clean runs
+  const cleanableAuctionIds = auctionIds.filter(
+    (id) => !skippedAuctionIds.has(id),
+  );
+  if (cleanableAuctionIds.length > 0) {
+    const orphanRes = await auctionDb.outboxEvent.deleteMany({
+      where: { aggregateId: { in: cleanableAuctionIds } },
+    });
+    deletedOutboxEvents += orphanRes.count;
+  }
+
+  // Clean matching stale projections in ai_db so lastAggregateVersion resets cleanly
+  if (cleanableAuctionIds.length > 0 && process.env.AI_DATABASE_URL) {
+    const aiUrl = process.env.AI_DATABASE_URL.replace(
+      /^postgresql\+psycopg:\/\//,
+      'postgresql://',
+    );
+    const aiClient = new pg.Client({ connectionString: aiUrl });
+    try {
+      await aiClient.connect();
+      const caseRes = await aiClient.query(
+        `SELECT id FROM "FraudCase" WHERE "auctionId" = ANY($1::uuid[])`,
+        [cleanableAuctionIds],
+      );
+      const caseIds = caseRes.rows.map((r) => r.id);
+      if (caseIds.length > 0) {
+        await aiClient.query(
+          `DELETE FROM "OutboxEvent" WHERE "aggregateId" = ANY($1::uuid[])`,
+          [caseIds],
+        );
+      }
+      await aiClient.query(
+        `DELETE FROM "FraudCase" WHERE "auctionId" = ANY($1::uuid[])`,
+        [cleanableAuctionIds],
+      );
+      await aiClient.query(
+        `DELETE FROM "FraudScore" WHERE "auctionId" = ANY($1::uuid[])`,
+        [cleanableAuctionIds],
+      );
+      await aiClient.query(
+        `DELETE FROM "Interaction" WHERE "auctionId" = ANY($1::uuid[])`,
+        [cleanableAuctionIds],
+      );
+      await aiClient.query(
+        `DELETE FROM "BidProjection" WHERE "auctionId" = ANY($1::uuid[])`,
+        [cleanableAuctionIds],
+      );
+      const projRes = await aiClient.query(
+        `DELETE FROM "AuctionProjection" WHERE "auctionId" = ANY($1::uuid[])`,
+        [cleanableAuctionIds],
+      );
+      deletedAiProjections = projRes.rowCount || 0;
+    } catch (err) {
+      console.warn(
+        `Warning: skipped ai_db cleanup (${err?.message || err})`,
+      );
+    } finally {
+      await aiClient.end().catch(() => {});
+    }
   }
 
   let deletedProducts = 0;
@@ -169,7 +239,7 @@ async function runClean(seedData, { productDb, auctionDb }, force) {
   }
 
   console.log(
-    `Clean completed. Deleted: auctions=${deletedAuctions}, products=${deletedProducts}, categories=${deletedCategories}. Skipped (active/in-use): auctions=${skippedAuctions}, products=${skippedProducts}, categories=${skippedCategories}. Users preserved.`,
+    `Clean completed. Deleted: auctions=${deletedAuctions}, outboxEvents=${deletedOutboxEvents}, aiProjections=${deletedAiProjections}, products=${deletedProducts}, categories=${deletedCategories}. Skipped (active/in-use): auctions=${skippedAuctions}, products=${skippedProducts}, categories=${skippedCategories}. Users preserved.`,
   );
 }
 
